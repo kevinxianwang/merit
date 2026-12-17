@@ -1,7 +1,7 @@
 {
   "design": {
     "status": "passed",
-    "evidence": "Compared the desktop and mobile layouts with the approved references and the user\u2019s spacing screenshots. Checked compact typography, consistently aligned dropdowns, and that only the selected day\u2019s session rows scroll. Inspected the regenerated 1440 px and 390 px Parent Dashboard screenshots before the initial push.",
+    "evidence": "Compared the desktop and mobile layouts with the approved references and the user\u2019s spacing screenshots. Checked compact typography, consistently aligned dropdowns, and that only the selected day\u2019s session rows scroll. Inspected the regenerated 1440 px and 390 px Parent Dashboard screenshots before the initial push. Checked the Study timer in the running preview at 1512 \u00d7 690 and measured the readout spacing across all seven tested viewports.",
     "artifacts": [
       "screenshots/twilight-home.png",
       "screenshots/twilight-study.png",

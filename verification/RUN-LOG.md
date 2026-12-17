@@ -38,3 +38,7 @@ The full suite exposed a timing bug in the camera test. Its browser wait could r
 ## Initial push verification
 
 The sandbox blocked the local browser test server from binding to `127.0.0.1`. With localhost access, `npm run verify -- --release` passed all five domain tests and ten browser scenarios. The browser suite regenerated the screenshots. The Parent Dashboard was inspected at 1440 px and 390 px. Physical phones and a real webcam remain unverified.
+
+## Study timer spacing
+
+The Study timer now sizes the icon and numbers to the panel, with a centered stack and matching clearance above the icon and below the status. Reviewed the timer at 1512 × 690 in the running preview. The browser layout check measures top and bottom insets, gaps between the readout elements, and horizontal clearance at all seven viewport sizes.

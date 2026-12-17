@@ -582,6 +582,20 @@ async function fixedLayout() {
 
       await navigateStudy(page);
       await checkLayout('Study');
+      const spacing = await page.locator('.timer-stage').evaluate(stage => {
+        const panel = stage.getBoundingClientRect();
+        const [icon, clock, status] = [...stage.querySelector('.stage-readout').children]
+          .map(element => element.getBoundingClientRect());
+        return {
+          top:icon.top - panel.top,
+          bottom:panel.bottom - status.bottom,
+          between:[clock.top - icon.bottom, status.top - clock.bottom],
+          sides:[clock.left - panel.left, panel.right - clock.right]
+        };
+      });
+      assert.ok(Math.min(spacing.top,spacing.bottom) >= 12 && Math.abs(spacing.top-spacing.bottom) < 2 &&
+        spacing.between.every(gap => gap >= 4) && spacing.sides.every(gap => gap >= 12),
+      'Study timer spacing at ' + width + ' × ' + height + ': ' + JSON.stringify(spacing));
       await checkDropdown('#study-subject');
       await page.getByLabel('Study subject').selectOption('Reading');
       await pickTimelapse(page);
@@ -620,7 +634,7 @@ async function fixedLayout() {
       await chooseRole(page,'sam');
       await page.locator('.home').waitFor();
     }
-    console.log('PASS all fixed views, three dropdowns, goal pagination and keyboard scrolling confined to day sessions');
+    console.log('PASS fixed views, centered Study timer spacing, dropdowns, goal pagination and scrolling confined to day sessions');
   } finally {
     await ctx.close();
   }

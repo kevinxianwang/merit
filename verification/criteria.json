@@ -16,7 +16,7 @@
         "run",
         "test:browser"
       ],
-      "evidence": "Real UI and IndexedDB, mocked interruptions, localhost network audit, aligned dropdowns, fixed views and day-list scrolling at desktop and mobile sizes, and current screenshots"
+      "evidence": "Real UI and IndexedDB, mocked interruptions, localhost network audit, Study timer spacing, aligned dropdowns, fixed views and day-list scrolling at desktop and mobile sizes, and current screenshots"
     }
   ],
   "review": [
