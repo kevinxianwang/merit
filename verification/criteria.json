@@ -1,0 +1,37 @@
+{
+  "objective": "An adult can study as Sam or Mia, earn local points once, replay a Timelapse, and see the same record and goal progress as Parent.",
+  "checks": [
+    {
+      "id": "domain",
+      "command": [
+        "npm",
+        "test"
+      ],
+      "evidence": "Interval math, local calendar boundaries, carryover, camera freshness, and seed totals"
+    },
+    {
+      "id": "browser",
+      "command": [
+        "npm",
+        "run",
+        "test:browser"
+      ],
+      "evidence": "Real UI and IndexedDB, mocked interruptions, localhost network audit, aligned dropdowns, fixed views and day-list scrolling at desktop and mobile sizes, and current screenshots"
+    }
+  ],
+  "review": [
+    {
+      "id": "design",
+      "evidence": "Compare eight desktop layouts against their matching Drive images and inspect the 390 px layout"
+    },
+    {
+      "id": "devices",
+      "evidence": "Record actual desktop, iPhone Safari, and Android Chrome results or mark each unavailable device unverified",
+      "allowsLimitations": true
+    },
+    {
+      "id": "delivery",
+      "evidence": "Validate the source, setup, sample profiles, screenshots, and known limitations"
+    }
+  ]
+}
