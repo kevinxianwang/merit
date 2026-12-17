@@ -9,9 +9,10 @@ import { chromium } from 'playwright';
 const destination = fileURLToPath(new URL('../verification/screenshots/',import.meta.url));
 const date = new Date('2026-12-17T16:15:00-05:00');
 const viewport = {width:1440,height:900};
+const layoutViewports = [[1440,900],[1512,690],[1280,720],[390,844],[390,756],[375,667],[320,844],[320,568],[844,390]];
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const executablePath = process.env.MERIT_CHROME_PATH ?? (existsSync(chrome) ? chrome : undefined);
-const server = spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,MERIT_PORT:'0'},stdio:['ignore','pipe','inherit']});
+const server = spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,MERIT_PORT:'0',MERIT_TEST_FIXTURE:'1'},stdio:['ignore','pipe','inherit']});
 const origin = await new Promise((resolve,reject) => {
   server.once('error',reject);
   server.once('exit',code => reject(new Error('Test server exited (' + code + ')')));
@@ -107,6 +108,7 @@ async function beginPage(context, {mock = false, mockTime = true, fallback = fal
 }
 
 const nav = (page,label) => page.getByRole('navigation').getByRole('link',{name:label,exact:true}).click();
+const settings = page => page.getByRole('banner').getByRole('link',{name:'Settings',exact:true});
 const button = (page,name) => page.getByRole('button',{name,exact:true});
 const chooseRole = (page,id) => page.getByLabel('Demo role').selectOption(id);
 const requireText = (page, text) => page.getByText(text,{exact:true}).first().waitFor();
@@ -145,6 +147,37 @@ async function addStudy(page, subject, duration, mode = 'timer') {
 
 const noOverflow = page => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
 const confirm = (page,approve = true) => page.once('dialog', dialog => approve ? dialog.accept() : dialog.dismiss());
+
+async function checkSettingsPosition(page) {
+  const geometry = await settings(page).evaluate(link => {
+    const box = link.getBoundingClientRect();
+    const brand = link.closest('header').querySelector('.brand').getBoundingClientRect();
+    const info = link.previousElementSibling.getBoundingClientRect();
+    return {width:box.width,height:box.height,clearance:box.left - Math.max(brand.right,info.right),
+      right:innerWidth - box.right,top:Math.abs(box.top - brand.top)};
+  });
+  const {width,height,clearance,right,top} = geometry;
+  assert.ok(width >= 44 && height >= 44 && clearance >= 0 && right >= 0 && right <= 60 && top <= 8,
+    'Settings position at ' + JSON.stringify(page.viewportSize()) + ': ' + JSON.stringify(geometry));
+  assert.equal((await settings(page).textContent()).trim(),'');
+  assert.ok(await settings(page).locator('svg').isVisible());
+}
+
+async function checkArtwork(page, scenery, child) {
+  const artwork = await page.locator('.student-main').evaluate(async main => {
+    const pose = main.querySelector('.characters .child');
+    const backdrop = getComputedStyle(main,'::before');
+    const background = new Image();
+    background.src = /url\("(.+)"\)/.exec(backdrop.backgroundImage)[1];
+    await Promise.all([background.decode(),pose.decode()]);
+    const [artWidth,artHeight] = backdrop.backgroundSize.split(' ').map(parseFloat);
+    const {width,height} = main.getBoundingClientRect();
+    const covered = artWidth >= width - 1 && artHeight >= height - 1;
+    return {background:new URL(background.src).pathname, child:new URL(pose.currentSrc).pathname,
+      visible:pose.getBoundingClientRect().height > 0, covered};
+  });
+  assert.deepEqual(artwork,{background:'/assets/' + scenery + '.webp', child:'/assets/' + child + '.webp', visible:true, covered:true});
+}
 
 async function sharedFlow() {
   const ctx = await context();
@@ -217,7 +250,7 @@ async function sharedFlow() {
     await button(page,'Delete clip').click();
     await requireText(page,'Clip unavailable');
     await chooseRole(page,'sam');
-    await nav(page,'My Sessions');
+    await nav(page,'Sessions');
     await requireText(page,'Clip unavailable');
     await page.reload();
     await requireText(page,'Clip unavailable');
@@ -325,6 +358,74 @@ async function interruptions() {
   }
 }
 
+async function customGoals() {
+  const ctx = await context();
+  try {
+    const page = await beginPage(ctx);
+    const activity = 'Piano & violin practice';
+    await chooseRole(page,'parent');
+    await nav(page,'Goals');
+    await button(page,'Add goal').click();
+    const select = page.getByLabel('Goal',{exact:true});
+    const name = page.getByRole('textbox',{name:'Goal name'});
+    assert.equal(await name.count(),0);
+    await select.selectOption('Other');
+    await name.fill('   ');
+    await button(page,'Save goal').click();
+    assert.equal(await name.evaluate(el => el.validationMessage),'Enter a goal name.');
+    await name.fill('  ' + activity + '  ');
+    await select.selectOption('Math');
+    assert.equal(await name.count(),0);
+    await select.selectOption('Other');
+    assert.equal((await name.inputValue()).trim(),activity);
+    await requireText(page,'30 minutes of ' + activity + ' each day');
+    for (const [width,height] of [[1440,900],[390,844],[320,568],[844,390]]) {
+      await page.setViewportSize({width,height});
+      await select.focus();
+      await page.keyboard.press('Tab');
+      assert.ok(await name.evaluate(el => el.matches(':focus-visible')));
+      const field = await name.boundingBox();
+      const footer = await button(page,'Cancel').boundingBox();
+      assert.ok(field.height >= 44 && footer.y + footer.height <= height && await noOverflow(page),
+        'Custom field and actions at ' + width + ' × ' + height + ' ' + JSON.stringify({field,footer}));
+    }
+    await page.setViewportSize(viewport);
+    await button(page,'Save goal').click();
+    await requireText(page,'Goal saved.');
+    await page.reload();
+    const row = page.locator('.goal-row').filter({hasText:activity});
+    await row.click();
+    assert.equal(await select.inputValue(),'Other');
+    assert.equal(await name.inputValue(),activity);
+    await name.fill('Chores');
+    await button(page,'Cancel').click();
+    await row.click();
+    assert.equal(await name.inputValue(),activity);
+    await nav(page,'Dashboard');
+    await page.locator('.dashboard').waitFor();
+    await requireText(page,'Daily ' + activity);
+    await chooseRole(page,'mia');
+    await navigateStudy(page);
+    assert.equal(await page.getByLabel('Study subject').getByRole('option',{name:activity}).count(),0);
+    await chooseRole(page,'sam');
+    await navigateStudy(page);
+    await addStudy(page,activity,1);
+    await nav(page,'Home');
+    await requireText(page,activity + ' today');
+    await requireText(page,'1 / 30 min');
+    await chooseRole(page,'parent');
+    await nav(page,'Goals');
+    await row.click();
+    await select.selectOption('Science');
+    await button(page,'Save changes').click();
+    await requireText(page,'Goal saved.');
+    assert.equal(await row.count(),0);
+    console.log('PASS custom goal validation, responsive editing, reload, cancellation, student isolation and matching session credit');
+  } finally {
+    await ctx.close();
+  }
+}
+
 async function goalAndCalendar() {
   const ctx = await context();
   try {
@@ -369,7 +470,7 @@ async function goalAndCalendar() {
     await nav(page,'Dashboard');
     await button(page,'Add goal').click();
     await page.locator('#goal-target').fill('75');
-    await page.getByLabel('Subject',{exact:true}).selectOption('Reading');
+    await page.getByLabel('Goal',{exact:true}).selectOption('Reading');
     await page.getByLabel('Weekly',{exact:true}).check();
     await button(page,'Save goal').click();
     await requireText(page,'Goal saved.');
@@ -384,6 +485,282 @@ async function goalAndCalendar() {
     console.log('PASS goal validation, add/edit/remove, reached and empty dates, month navigation, child date isolation and demo reset');
   } finally {
     await ctx.close();
+  }
+}
+
+async function familySettings() {
+  const ctx = await context();
+  const phone = await context(mobile);
+  const shot = (page,name) => page.screenshot({path:destination + name + '.png'});
+  const family = (page,id) => page.locator(`.settings-main[data-account="${id}"]`);
+  const code = page => page.locator('#family-code').textContent();
+  const selectStudent = (page,name) => page.getByRole('group',{name:'Select student'}).getByRole('button',{name,exact:true});
+  const checkAccount = async (page,username,password) => {
+    await requireText(page,username);
+    const field = page.getByLabel('Demo password',{exact:true});
+    assert.equal(await field.getAttribute('type'),'password');
+    await button(page,'Show password').click();
+    await page.locator('#demo-password[type="text"]').waitFor();
+    assert.equal(await field.inputValue(),password);
+    await button(page,'Hide password').click();
+    await page.locator('#demo-password[type="password"]').waitFor();
+  };
+
+  try {
+    const page = await beginPage(ctx);
+    const history = await read(page);
+    await checkSettingsPosition(page);
+    await settings(page).press('Enter');
+    await family(page,'sam').waitFor();
+    assert.equal(await settings(page).getAttribute('aria-current'),'page');
+    await checkAccount(page,'merit.sam','MeritSam!');
+    const samCode = await code(page);
+    await button(page,'Unlink Demo Parent').waitFor();
+    await shot(page,'settings-twilight');
+
+    const parentTab = await beginPage(ctx);
+    await chooseRole(parentTab,'parent');
+    await settings(parentTab).click();
+    await family(parentTab,'parent').waitFor();
+    assert.equal(await settings(parentTab).getAttribute('aria-current'),'page');
+    const parentCode = await code(parentTab);
+    await checkAccount(parentTab,'merit.parent','MeritParent!');
+    await button(parentTab,'Unlink Sam').waitFor();
+    await shot(parentTab,'settings-parent');
+    await nav(parentTab,'Dashboard');
+    await parentTab.getByRole('heading',{name:'Custom goals'}).waitFor();
+
+    for (const profilePage of [page,parentTab]) {
+      for (const [width,height] of layoutViewports) {
+        await profilePage.setViewportSize({width,height});
+        await checkSettingsPosition(profilePage);
+      }
+      await profilePage.setViewportSize(viewport);
+    }
+
+    confirm(page,false);
+    await button(page,'Unlink Demo Parent').click();
+    assert.ok(await button(page,'Unlink Demo Parent').isVisible());
+    confirm(page);
+    await button(page,'Unlink Demo Parent').click();
+    await requireText(page,'No parent linked yet.');
+    await selectStudent(parentTab,'Sam').waitFor({state:'hidden'});
+    await selectStudent(parentTab,'Mia').waitFor();
+    await nav(parentTab,'Goals');
+    await requireText(parentTab,'Mia’s goals');
+    assert.equal(await selectStudent(parentTab,'Sam').count(),0);
+
+    await page.reload();
+    await requireText(page,'No parent linked yet.');
+    const parentInput = page.getByLabel('Parent code',{exact:true});
+    await parentInput.fill(samCode);
+    await button(page,'Link to parent').click();
+    assert.equal(await parentInput.evaluate(input => input.validationMessage),'Enter a valid parent code.');
+    await parentInput.fill(' ' + parentCode.toLowerCase() + ' ');
+    await parentInput.press('Enter');
+    await button(page,'Unlink Demo Parent').waitFor();
+    await selectStudent(parentTab,'Sam').waitFor();
+    await selectStudent(parentTab,'Sam').click();
+    await requireText(parentTab,'Sam’s goals');
+    assert.deepEqual(await read(page),history);
+
+    await settings(parentTab).click();
+    const studentCode = parentTab.getByLabel('Student code',{exact:true});
+    await studentCode.fill(parentCode);
+    await button(parentTab,'Link to student').click();
+    assert.equal(await studentCode.evaluate(input => input.validationMessage),'Enter a valid student code.');
+    await studentCode.fill(samCode);
+    await button(parentTab,'Link to student').click();
+    await requireText(parentTab,'Sam is already linked to Demo Parent.');
+    assert.equal(await button(parentTab,'Unlink Sam').count(),1);
+
+    for (const name of ['Sam','Mia']) {
+      confirm(parentTab);
+      await button(parentTab,'Unlink ' + name).click();
+      await button(parentTab,'Unlink ' + name).waitFor({state:'hidden'});
+    }
+    await requireText(page,'No parent linked yet.');
+    await nav(parentTab,'Dashboard');
+    const emptyDashboard = parentTab.getByRole('link',{name:'Link to student'});
+    await emptyDashboard.waitFor();
+    await nav(parentTab,'Goals');
+    await parentTab.getByRole('heading',{name:'Goals',exact:true}).waitFor();
+    await emptyDashboard.click();
+    await requireText(parentTab,'No students linked yet.');
+    await studentCode.fill(samCode);
+    await button(parentTab,'Link to student').click();
+    await button(parentTab,'Unlink Sam').waitFor();
+    await button(page,'Unlink Demo Parent').waitFor();
+    await parentTab.reload();
+    await button(parentTab,'Unlink Sam').waitFor();
+    assert.equal(await button(parentTab,'Unlink Mia').count(),0);
+
+    await chooseRole(page,'mia');
+    await family(page,'mia').waitFor();
+    await checkAccount(page,'merit.mia','MeritMia!');
+    await requireText(page,'No parent linked yet.');
+    await shot(page,'settings-meadow');
+    await parentTab.getByRole('button',{name:'About this demo'}).click();
+    confirm(parentTab);
+    await button(parentTab,'Reset demo').click();
+    await requireText(parentTab,'Demo reset.');
+    await button(page,'Unlink Demo Parent').waitFor();
+
+    const mobilePage = await beginPage(phone);
+    await checkSettingsPosition(mobilePage);
+    await settings(mobilePage).tap();
+    await family(mobilePage,'sam').waitFor();
+    await shot(mobilePage,'390-settings-twilight');
+    await chooseRole(mobilePage,'parent');
+    await family(mobilePage,'parent').waitFor();
+    await shot(mobilePage,'390-settings-parent');
+    await mobilePage.setViewportSize({width:320,height:568});
+    for (const id of ['parent','sam','mia']) {
+      await chooseRole(mobilePage,id);
+      await family(mobilePage,id).waitFor();
+      await checkSettingsPosition(mobilePage);
+      assert.ok(await noOverflow(mobilePage));
+      assert.ok(await family(mobilePage,id).evaluate(node => node.scrollWidth <= node.clientWidth));
+      const control = button(mobilePage,id === 'parent' ? 'Link to student' : 'Unlink Demo Parent');
+      await control.scrollIntoViewIfNeeded();
+      assert.ok(await control.evaluate(node => {
+        const {left,right,top,bottom} = node.getBoundingClientRect();
+        return left >= 0 && right <= innerWidth && top >= 0 && bottom <= innerHeight;
+      }));
+    }
+    confirm(mobilePage);
+    await button(mobilePage,'Unlink Demo Parent').tap();
+    const unlinked = mobilePage.getByText('No parent linked yet.',{exact:true});
+    await unlinked.scrollIntoViewIfNeeded();
+    await shot(mobilePage,'320-settings-meadow-link');
+    await mobilePage.getByLabel('Parent code',{exact:true}).fill(parentCode);
+    await button(mobilePage,'Link to parent').tap();
+    await button(mobilePage,'Unlink Demo Parent').waitFor();
+    console.log('PASS demo account details, two-way family links, cross-tab and reload persistence, reset and phone layouts');
+  } finally {
+    await Promise.all([ctx.close(),phone.close()]);
+  }
+}
+
+async function accountSettings() {
+  const ctx = await context();
+  const phone = await context(mobile);
+  const name = page => page.getByLabel('Name',{exact:true});
+  const username = page => page.getByLabel('Username',{exact:true});
+  const password = page => page.getByLabel('Demo password',{exact:true});
+  const edit = async page => {
+    await button(page,'Edit account').click();
+    assert.ok(await name(page).evaluate(input => document.activeElement === input));
+  };
+  const save = async page => {
+    await button(page,'Save changes').click();
+    await requireText(page,'Account details saved.');
+    await button(page,'Edit account').waitFor();
+  };
+
+  try {
+    const parent = await beginPage(ctx);
+    const student = await beginPage(ctx);
+    await chooseRole(parent,'parent');
+    await settings(parent).click();
+    await parent.locator('[data-account="parent"]').waitFor();
+    await settings(student).click();
+    await button(student,'Unlink Demo Parent').waitFor();
+    await edit(parent);
+    await parent.screenshot({path:destination+'account-edit-parent.png'});
+    await name(parent).fill('Unsaved name');
+    await button(parent,'Cancel').click();
+    await requireText(parent,'Demo Parent');
+    await edit(parent);
+    await name(parent).fill('  Avery Parent  ');
+    await username(parent).fill('avery.parent');
+    const demoPassword = 'Demo "pass" & only';
+    await password(parent).fill(demoPassword);
+    await button(parent,'Show password').click();
+    assert.equal(await password(parent).getAttribute('type'),'text');
+    await save(parent);
+    await button(student,'Unlink Avery Parent').waitFor();
+    await parent.reload();
+    await requireText(parent,'avery.parent');
+    await requireText(parent,'Avery Parent');
+    assert.equal(await password(parent).getAttribute('type'),'password');
+    await button(parent,'Show password').click();
+    assert.equal(await password(parent).inputValue(),demoPassword);
+
+    await edit(student);
+    await name(student).fill('   ');
+    await button(student,'Save changes').click();
+    assert.equal(await name(student).evaluate(input => input.validationMessage),'Enter a value for this field.');
+    const displayName = 'Sam & <Friends> Study Club';
+    await name(student).fill(displayName);
+    await username(student).fill('AVERY.PARENT');
+    await button(student,'Save changes').click();
+    await requireText(student,'That username is already in use.');
+    assert.equal(await name(student).inputValue(),displayName);
+    await username(student).fill('sam.study');
+    confirm(student,false);
+    await nav(student,'Home');
+    assert.equal(await username(student).inputValue(),'sam.study');
+    await save(student);
+    await button(parent,'Unlink ' + displayName).waitFor();
+    await parent.setViewportSize({width:320,height:568});
+    await nav(parent,'Dashboard');
+    const renamedStudent = button(parent,displayName);
+    await renamedStudent.waitFor();
+    const picker = await renamedStudent.boundingBox();
+    assert.ok(picker.x >= 0 && picker.x + picker.width <= 320);
+    await nav(parent,'Goals');
+    await requireText(parent,displayName + '’s goals');
+    assert.ok(await noOverflow(parent));
+    await student.setViewportSize({width:320,height:568});
+    await nav(student,'Home');
+    await student.getByRole('heading',{name:displayName,exact:true}).waitFor();
+    assert.ok(await noOverflow(student));
+    await chooseRole(student,'mia');
+    await student.getByRole('heading',{name:'Mia',exact:true}).waitFor();
+    await settings(student).click();
+    await requireText(student,'merit.mia');
+    await student.getByRole('button',{name:'About this demo'}).click();
+    confirm(student);
+    await button(student,'Reset demo').click();
+    await requireText(student,'Demo reset.');
+    await requireText(parent,'Sam’s goals');
+    await settings(parent).click();
+    await requireText(parent,'Demo Parent');
+    await requireText(parent,'merit.parent');
+
+    const mobilePage = await beginPage(phone);
+    await settings(mobilePage).tap();
+    for (const [id,display] of [['sam','Sam'],['mia','Mia'],['parent','Demo Parent']]) {
+      await chooseRole(mobilePage,id);
+      await mobilePage.locator(`[data-account="${id}"]`).waitFor();
+      await mobilePage.setViewportSize({width:390,height:844});
+      await edit(mobilePage);
+      if (id === 'sam') await mobilePage.screenshot({path:destination+'390-account-edit-twilight.png'});
+      await mobilePage.setViewportSize({width:320,height:568});
+      const saveButton = button(mobilePage,'Save changes');
+      await saveButton.scrollIntoViewIfNeeded();
+      const bounds = await saveButton.boundingBox();
+      assert.ok(bounds.width >= 44 && bounds.height >= 44 && bounds.y + bounds.height <= 568);
+      assert.ok(await mobilePage.locator('#account-form').evaluate(form => {
+        const fields = [...form.querySelectorAll('.account-field')];
+        return fields.every((field,index) => {
+          const input = field.querySelector('input');
+          const following = fields[index + 1];
+          const inputBounds = input.getBoundingClientRect();
+          return inputBounds.height >= 44 && (!following ||
+            inputBounds.top - field.querySelector('label').getBoundingClientRect().bottom < following.getBoundingClientRect().top - inputBounds.bottom);
+        });
+      }));
+      assert.ok(await noOverflow(mobilePage));
+      if (id === 'mia') await mobilePage.screenshot({path:destination+'320-account-edit-meadow.png'});
+      await name(mobilePage).fill(display + ' Demo');
+      await saveButton.tap();
+      await requireText(mobilePage,display + ' Demo');
+    }
+    console.log('PASS editable account details, validation, cancel, name propagation, profile isolation, reset and touch save');
+  } finally {
+    await Promise.all([ctx.close(),phone.close()]);
   }
 }
 
@@ -413,7 +790,7 @@ async function repeatSubjects() {
     await requireText(page,'35 / 60 min');
     await requireText(page,'25 / 90 min');
     assert.equal((await read(page)).balance,35);
-    await nav(page,'My Sessions');
+    await nav(page,'Sessions');
     await requireText(page,'Thursday, Dec 17');
     assert.deepEqual(await page.locator('.session-subject strong').allTextContents(),['Math','Reading','Math']);
     await chooseRole(page,'parent');
@@ -433,11 +810,19 @@ async function offlineAndExpiry() {
     await addStudy(page,'Math',1,'timelapse');
     const session = (await read(page)).sessions.find(item => item.clipId === item.id);
     assert.ok(session, 'Expected a captured clip');
-    await nav(page,'My Sessions');
+    await nav(page,'Sessions');
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     await ctx.setOffline(true);
     await page.reload();
-    await page.getByRole('heading',{name:'My Sessions',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Sessions',exact:true}).waitFor();
+    await checkArtwork(page,'twilight-my-sessions','boy-seated');
+    const missingArt = await page.evaluate(async () => {
+      const names = ['twilight-study','twilight-my-sessions','flower-meadow-study','flower-meadow-my-sessions',
+        'boy-seated','boy-seated-reading','girl-seated','girl-seated-reading'];
+      const matches = await Promise.all(names.map(name => caches.match('/assets/' + name + '.webp')));
+      return names.filter((_,index) => !matches[index]?.ok);
+    });
+    assert.deepEqual(missingArt,[],'All eight new artwork files should be cached for offline use.');
     const clip = page.locator('[data-clip="' + session.id + '"]');
     await clip.click();
     await requireText(page,'Silent replay · Stored on this device');
@@ -469,8 +854,22 @@ async function mobileChecks() {
   const ctx = await context(mobile);
   try {
     const page = await beginPage(ctx,{mock:true});
+    const role = page.getByLabel('Demo role');
+    await role.tap();
+    await role.locator('option[value=mia]').tap();
+    await page.getByRole('heading',{name:'Mia',exact:true}).waitFor();
+    await role.tap();
+    await role.locator('option[value=sam]').tap();
+    await page.locator('.twilight .home').waitFor();
     await navigateStudy(page);
+    await checkArtwork(page,'twilight-study','boy-seated-reading');
     await page.screenshot({path:destination+'390-student-study.png',fullPage:true});
+    const subject = page.getByLabel('Study subject');
+    await subject.tap();
+    const reading = subject.locator('option').filter({hasText:'Reading'});
+    assert.ok((await reading.boundingBox()).height >= 44);
+    await reading.tap();
+    assert.equal(await subject.inputValue(),'Reading');
     await pickTimelapse(page);
     await button(page,'Start session').click();
     await requireText(page,'Recording');
@@ -485,6 +884,26 @@ async function mobileChecks() {
     assert.ok(await page.evaluate(() => window.__cameraStopped()));
     await finish(page);
     assert.ok(await noOverflow(page));
+    await nav(page,'Sessions');
+    await page.locator('.student-sessions').waitFor();
+    await checkArtwork(page,'twilight-my-sessions','boy-seated');
+    for (const [theme,id] of [['twilight','sam'],['flower-meadow','mia']]) {
+      if (id === 'mia') {
+        await chooseRole(page,id);
+        await page.getByRole('heading',{name:'Mia',exact:true}).waitFor();
+        await nav(page,'Sessions');
+      }
+      const week = page.getByRole('group',{name:'Study week'});
+      await week.locator('[data-date="2026-12-17"][aria-pressed=true]').waitFor();
+      await page.screenshot({path:destination+'390-'+theme+'-my-sessions.png'});
+      await page.getByRole('button',{name:'Show calendar, December 2026'}).tap();
+      const calendar = page.getByRole('region',{name:'Study calendar'});
+      await calendar.locator('[data-date="2026-12-17"][aria-pressed=true]').waitFor();
+      await page.screenshot({path:destination+'390-'+theme+'-sessions-calendar.png'});
+      await calendar.locator('[data-date="2026-12-18"]').tap();
+      await requireText(page,'No sessions on this day');
+      await week.locator('[data-date="2026-12-18"][aria-pressed=true]').waitFor();
+    }
     await chooseRole(page,'parent');
     await page.getByRole('heading',{name:'Custom goals'}).waitFor();
     const calendar = await page.locator('.calendar').boundingBox();
@@ -497,9 +916,13 @@ async function mobileChecks() {
     assert.ok(goals.y + goals.height <= editor.y);
     assert.ok(await noOverflow(page));
     await page.screenshot({path:destination+'390-parent-goals.png',fullPage:true});
+    const goalSubject = page.getByLabel('Goal',{exact:true});
+    await goalSubject.tap();
+    await goalSubject.locator('option[value=Science]').tap();
+    await requireText(page,'90 minutes of science each week');
     await page.evaluate(() => { document.documentElement.style.fontSize = '20px'; });
     assert.ok(await noOverflow(page));
-    console.log('PASS emulated 390 px layout, enlarged base text and mobile Timelapse visibility pause');
+    console.log('PASS emulated 390 px layout, touch dropdown selection, enlarged base text and mobile Timelapse visibility pause');
   } finally {
     await ctx.close();
   }
@@ -522,6 +945,10 @@ async function fixedLayout() {
           sessions.add({id:'layout-session-' + i,studentId:'sam',subject:'Math',start,end:start+60000,
             intervals:[[start,start+60000]],mode:'timelapse',state:'finished',clipId:'sample-sam',points:0});
         }
+        const start = new Date('2026-12-16T16:00:00-05:00').getTime();
+        const end = start + 25 * 60000;
+        sessions.add({id:'layout-mia-goal-session',studentId:'mia',subject:'Reading',start,end,
+          intervals:[[start,end]],mode:'timer',state:'finished',points:25});
         const goals = tx.objectStore('goals');
         for (let i = 0; i < 4; i++) goals.add({id:'layout-goal-' + i,studentId:'sam',period:'weekly',subject:'Science',target:100+i});
         tx.oncomplete = resolve;
@@ -530,6 +957,54 @@ async function fixedLayout() {
     });
     await page.reload();
     await page.locator('.home').waitFor();
+
+    async function checkParentDates(view) {
+      const calendar = page.getByRole('region',{name:'Study calendar'});
+      const dates = await calendar.locator('.date').evaluateAll(items => items.map(date => {
+        const cell = date.getBoundingClientRect();
+        const label = date.firstElementChild.getBoundingClientRect();
+        const badge = date.querySelector('.goal-met')?.getBoundingClientRect();
+        const right = badge?.right ?? label.right;
+        return {
+          day:date.dataset.date,
+          centered:Math.abs(label.top + label.bottom - cell.top - cell.bottom) < 2 &&
+            Math.abs(label.left + right - cell.left - cell.right) < 2,
+          fits:label.left >= cell.left + 1 && right <= cell.right - 1,
+          targetSize:cell.width >= 24 && cell.height >= 24,
+          badgeClear:!badge || (badge.width > 0 && badge.height > 0 && badge.left >= label.right + 1.5 &&
+            Math.abs(badge.top + badge.bottom - label.top - label.bottom) < 2)
+        };
+      }));
+      const misplaced = dates.filter(date => !date.centered || !date.fits || !date.badgeClear || !date.targetSize);
+      assert.deepEqual(misplaced,[],view + ' date spacing at ' + JSON.stringify(page.viewportSize()));
+      assert.ok(await calendar.locator('.date .goal-met').count() > 0);
+      assert.equal(await calendar.locator('.date.future .goal-met').count(),0);
+    }
+
+    async function checkStudyDots(view) {
+      const calendar = page.getByRole('region',{name:'Study calendar'});
+      const markers = await calendar.locator('.date .study-dot').evaluateAll(items => items.map(item => {
+        const marker = item.getBoundingClientRect();
+        const number = item.previousElementSibling;
+        const label = number.getBoundingClientRect();
+        const date = item.closest('.date');
+        const cell = date.getBoundingClientRect();
+        const selection = getComputedStyle(number,'::before');
+        const selectionOverhang = selection.content === 'none' ? 0 : (parseFloat(selection.width) - label.height) / 2;
+        return {
+          day:date.dataset.date,
+          visible:marker.width > 0 && marker.height > 0,
+          gap:marker.top - label.bottom - selectionOverhang,
+          offset:Math.abs((marker.left + marker.right - label.left - label.right) / 2),
+          inside:marker.bottom <= cell.bottom && label.top - selectionOverhang >= cell.top - 0.1,
+          cellHeight:cell.height,
+          markerBottomGap:cell.bottom - marker.bottom
+        };
+      }));
+      assert.ok(markers.length > 0 && markers.every(({visible,gap,offset,inside}) => visible && gap >= 1.5 && offset < 1 && inside),
+        view + ' calendar markers at ' + JSON.stringify(page.viewportSize()) + ': ' + JSON.stringify(markers));
+      assert.equal(await calendar.locator('.date.future .study-dot').count(),0);
+    }
 
     async function checkLayout(view) {
       const violations = await page.evaluate(() => {
@@ -559,22 +1034,63 @@ async function fixedLayout() {
     }
 
     async function checkDropdown(id) {
-      const geometry = await page.locator(id).evaluate(select => {
+      const select = page.locator(id);
+      const geometry = await select.evaluate(select => {
         const menu = select.getBoundingClientRect();
         const arrow = select.parentElement.querySelector('.select-chevron svg').getBoundingClientRect();
         const css = getComputedStyle(select);
-        return {nativeAppearance:css.appearance, right:menu.right-arrow.right,
-          center:Math.abs((menu.top+menu.bottom-arrow.top-arrow.bottom)/2), padding:parseFloat(css.paddingRight)};
+        return {appearance:css.appearance, right:menu.right-arrow.right,
+          center:Math.abs((menu.top+menu.bottom-arrow.top-arrow.bottom)/2),
+          arrowWidth:arrow.width, padding:parseFloat(css.paddingRight)};
       });
-      assert.equal(geometry.nativeAppearance,'none');
-      assert.ok(geometry.right >= 10 && geometry.center < 1 && geometry.padding >= geometry.right + 18,JSON.stringify(geometry));
+      assert.equal(geometry.appearance,'base-select');
+      assert.ok(geometry.right >= 4 && geometry.center < 1 &&
+        geometry.padding >= geometry.right + geometry.arrowWidth + 3,JSON.stringify(geometry));
+
+      const value = await select.inputValue();
+      await select.click();
+      await page.locator(id + ':open').waitFor();
+      const picker = await select.evaluate(select => {
+        const {clientWidth,clientHeight} = document.documentElement;
+        const rows = [...select.options].map(option => option.getBoundingClientRect());
+        const fits = rows.every(({left,right,top,bottom}) => left >= 0 && right <= clientWidth && top >= 0 && bottom <= clientHeight);
+        return {fits, rows:rows.map(({x,y,width,height}) => [x,y,width,height]),
+          styled:getComputedStyle(select,'::picker(select)').borderRadius === '12px'};
+      });
+      assert.ok(picker.fits && picker.styled, id + ' at ' + JSON.stringify(page.viewportSize()) + ': ' + JSON.stringify(picker));
+      await page.keyboard.press('Escape');
+      await page.locator(id + ':open').waitFor({state:'hidden'});
+      assert.equal(await select.inputValue(), value);
+      assert.ok(await select.evaluate(node => document.activeElement === node));
     }
 
-    for (const [width,height] of [[1440,900],[1512,690],[1280,720],[390,844],[375,667],[320,568],[844,390]]) {
+    for (const [width,height] of layoutViewports) {
       await page.setViewportSize({width,height});
       await nav(page,'Home');
       await page.locator('.home').waitFor();
       await checkLayout('Home');
+      const petRatio = await page.locator('.home-characters').evaluate(async scene => {
+        const [child,pet] = scene.querySelectorAll('img');
+        await Promise.all([child.decode(),pet.decode()]);
+        return pet.getBoundingClientRect().height / child.getBoundingClientRect().height;
+      });
+      assert.ok(petRatio >= .18 && petRatio <= .29, 'Home pet proportion at ' + width + ' × ' + height);
+      const homeSpacing = await page.locator('.home').evaluate(home => {
+        const box = selector => home.querySelector(selector).getBoundingClientRect();
+        const frame = home.getBoundingClientRect();
+        const intro = box('.home-intro');
+        const goals = box('.home-goals');
+        return {
+          gutterDifference:Math.abs(intro.left - frame.left - (frame.right - goals.right)),
+          centerDifference:Math.abs((intro.top + intro.bottom - goals.top - goals.bottom) / 2),
+          pointsFits:[...home.querySelector('.home-intro .points').children].every(item =>
+            item.getBoundingClientRect().right <= intro.right + 1),
+          mobileGap:Math.min(box('.home-characters').left - intro.right, goals.top - intro.bottom)
+        };
+      });
+      assert.ok(homeSpacing.pointsFits, 'Home balance fits at ' + width + ' × ' + height);
+      assert.ok(width > 690 ? homeSpacing.gutterDifference < 2 && homeSpacing.centerDifference < 2 : homeSpacing.mobileGap >= 7,
+        'Home alignment at ' + width + ' × ' + height + ': ' + JSON.stringify(homeSpacing));
       await checkDropdown('#demo-role');
       await button(page,'Next goals').click();
       await requireText(page,'2 / 3');
@@ -597,16 +1113,89 @@ async function fixedLayout() {
         spacing.between.every(gap => gap >= 4) && spacing.sides.every(gap => gap >= 12),
       'Study timer spacing at ' + width + ' × ' + height + ': ' + JSON.stringify(spacing));
       await checkDropdown('#study-subject');
-      await page.getByLabel('Study subject').selectOption('Reading');
+      await page.keyboard.press('Space');
+      await page.locator('#study-subject:open').waitFor();
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      assert.equal(await page.getByLabel('Study subject').inputValue(),'Reading');
       await pickTimelapse(page);
       const top = await page.locator('#study-subject').boundingBox();
       const mode = await page.locator('.mode-toggle').boundingBox();
       assert.ok(Math.abs(top.y-mode.y)<1 && Math.abs(top.height-mode.height)<1);
       await checkLayout('Study preview');
 
-      await nav(page,'My Sessions');
+      await nav(page,'Sessions');
       await page.locator('.student-sessions').waitFor();
-      await checkLayout('My Sessions');
+      const week = page.getByRole('group',{name:'Study week'});
+      const dates = week.locator('[data-date]');
+      const calendar = page.getByRole('region',{name:'Study calendar'});
+      const showCalendar = page.getByRole('button',{name:'Show calendar, December 2026'});
+      const hideCalendar = page.getByRole('button',{name:'Hide calendar, December 2026'});
+      await checkLayout('Sessions weekly view');
+      const controls = await week.evaluate(strip => {
+        const month = strip.previousElementSibling.querySelector('.month-toggle').getBoundingClientRect();
+        return {strip:strip.getBoundingClientRect().height, month:[month.width,month.height],
+          buttons:[...strip.querySelectorAll('button')].map(button => {
+            const {width,height} = button.getBoundingClientRect();
+            return {width,height,fits:button.scrollWidth <= button.clientWidth};
+          })};
+      });
+      const targetHeight = width <= 690 ? 44 : 38;
+      assert.ok(controls.strip <= 51 && controls.month[0] <= 255 && controls.month[1] >= targetHeight &&
+        controls.month[1] <= 44 && controls.buttons.every(button => button.width >= 24 && button.height >= targetHeight && button.fits),
+      'Sessions date controls at ' + width + ' × ' + height + ': ' + JSON.stringify(controls));
+      assert.equal(await dates.count(),7);
+      assert.equal(await dates.first().getAttribute('data-date'),'2026-12-14');
+      assert.equal(await dates.last().getAttribute('data-date'),'2026-12-20');
+      assert.equal(await week.locator('[aria-pressed=true]').getAttribute('data-date'),'2026-12-17');
+      await calendar.waitFor({state:'hidden'});
+      await button(page,'Previous week').click();
+      await week.locator('[data-date="2026-12-10"][aria-pressed=true]').waitFor();
+      await requireText(page,'Thursday, Dec 10');
+      await button(page,'Next week').click();
+      await page.locator('.rows[data-session-day="2026-12-17"]').waitFor();
+      await showCalendar.focus();
+      await page.keyboard.press('Enter');
+      await hideCalendar.waitFor();
+      assert.ok(await hideCalendar.evaluate(node => document.activeElement === node));
+      await checkLayout('Sessions calendar view');
+      await checkStudyDots('Sam’s Sessions');
+      const markedDate = calendar.locator('.date[aria-pressed=false]:has(.study-dot)').first();
+      const day = await markedDate.getAttribute('data-date');
+      const dayBox = await markedDate.boundingBox();
+      await markedDate.focus();
+      await page.keyboard.press('Enter');
+      await calendar.waitFor({state:'hidden'});
+      const selectedDate = week.locator(`[data-date="${day}"][aria-pressed=true]`);
+      await selectedDate.waitFor();
+      assert.ok(await selectedDate.evaluate(node => document.activeElement === node));
+      await page.locator(`.rows[data-session-day="${day}"]`).waitFor();
+      await showCalendar.click();
+      await calendar.locator(`[data-date="${day}"][aria-pressed=true]`).waitFor();
+      assert.deepEqual(await calendar.locator(`[data-date="${day}"]`).boundingBox(),dayBox);
+      await checkStudyDots('Sam’s Sessions after selection');
+      const sessionArt = await page.locator('.sessions-body').evaluate(async body => {
+        const figures = body.querySelector('.session-characters');
+        await Promise.all([...figures.querySelectorAll('img')].map(image => image.decode()));
+        const art = figures.getBoundingClientRect();
+        const calendar = body.querySelector('.calendar').getBoundingClientRect();
+        return {height:art.height,
+          overlaps:!(calendar.right <= art.left || calendar.bottom <= art.top)};
+      });
+      assert.ok(sessionArt.height >= 64 && !sessionArt.overlaps,
+        'Sessions calendar and artwork at ' + width + ' × ' + height + ': ' + JSON.stringify(sessionArt));
+      await button(page,'Previous month').click();
+      await calendar.getByRole('heading',{name:'November 2026'}).waitFor();
+      await checkLayout('Sessions with a six-week month');
+      await calendar.locator('[data-date="2026-11-30"]').click();
+      await week.locator('[data-date="2026-11-30"][aria-pressed=true]').waitFor();
+      assert.equal(await dates.last().getAttribute('data-date'),'2026-12-06');
+      await page.locator('.rows[data-session-day="2026-11-30"]').waitFor();
+      await page.getByRole('button',{name:'Show calendar, November 2026'}).click();
+      await button(page,'Next month').click();
+      await calendar.getByRole('heading',{name:'December 2026'}).waitFor();
+      await calendar.locator('[data-date="2026-12-17"]').click();
+      await page.locator('.rows[data-session-day="2026-12-17"]').waitFor();
       const rows = page.locator('.rows');
       assert.ok(await rows.evaluate(node => node.scrollHeight > node.clientHeight));
       await rows.focus();
@@ -614,9 +1203,36 @@ async function fixedLayout() {
       await page.waitForFunction(() => document.querySelector('.rows').scrollTop > 0);
       assert.equal(await page.evaluate(() => window.scrollY),0);
 
+      await chooseRole(page,'mia');
+      await page.getByRole('heading',{name:'Mia',exact:true}).waitFor();
+      await nav(page,'Sessions');
+      await page.locator('.student-sessions').waitFor();
+      await showCalendar.click();
+      await checkStudyDots('Mia’s Sessions');
+      await hideCalendar.click();
+      await calendar.waitFor({state:'hidden'});
+
       await chooseRole(page,'parent');
       await page.locator('.dashboard').waitFor();
       await checkLayout('Parent Dashboard');
+      await checkParentDates('Parent Dashboard for Sam');
+      await button(page,'Mia').click();
+      await page.locator('[data-child="mia"][aria-pressed=true]').waitFor();
+      const miaGoalDate = page.locator('.dashboard [data-date="2026-12-16"]');
+      await miaGoalDate.click();
+      await page.locator('.dashboard [data-date="2026-12-16"][aria-pressed=true] .goal-met').waitFor();
+      await checkParentDates('Parent Dashboard for Mia');
+      if (width === 320 && height === 568) {
+        await miaGoalDate.focus();
+        await page.keyboard.press('Tab');
+        const nextDate = page.locator('.dashboard [data-date="2026-12-17"]');
+        assert.ok(await nextDate.evaluate(el => el.matches(':focus-visible')));
+        await page.keyboard.press('Shift+Tab');
+        assert.ok(await miaGoalDate.evaluate(el => el.matches(':focus-visible')));
+        await page.screenshot({path:destination+'320-parent-dashboard-calendar.png'});
+      }
+      await button(page,'Sam').click();
+      await page.locator('[data-child="sam"][aria-pressed=true]').waitFor();
       await button(page,'Next goals').click();
       await requireText(page,'2 / 3');
       await checkLayout('Paginated Parent Dashboard');
@@ -630,11 +1246,30 @@ async function fixedLayout() {
       await page.locator('.goal-row').first().click();
       await checkDropdown('#goal-subject');
       await checkLayout('Goal editor');
+      const landscape = width > 690 && height <= 530;
+      const editorGaps = await page.locator('.goal-editor').evaluate((editor,landscape) => {
+        const box = selector => editor.querySelector(selector).getBoundingClientRect();
+        const subject = box('.goal-subject');
+        const period = box('.period-field');
+        const target = box('.target-field');
+        const summary = box('.target-summary');
+        const save = box('.primary');
+        return {
+          heading:box('[for="goal-subject"]').top - box('h2').bottom,
+          fields:landscape ? [] : [period.top - subject.bottom, box('[for="goal-target"]').top - period.bottom],
+          summary:[summary.top - target.bottom, save.top - summary.bottom],
+          footer:box('.editor-footer').top - save.bottom
+        };
+      },landscape);
+      const shortPhone = width <= 690 && height <= 600;
+      const minimumGap = landscape ? 7 : shortPhone ? 8 : 14;
+      assert.ok([editorGaps.heading,...editorGaps.fields,...editorGaps.summary].every(gap => gap >= minimumGap) &&
+        editorGaps.footer >= (landscape || shortPhone ? 5 : 9), 'Goal editor spacing at ' + width + ' × ' + height + ': ' + JSON.stringify(editorGaps));
       await button(page,'Cancel').click();
       await chooseRole(page,'sam');
       await page.locator('.home').waitFor();
     }
-    console.log('PASS fixed views, centered Study timer spacing, dropdowns, goal pagination and scrolling confined to day sessions');
+    console.log('PASS fixed views, Study timer, calendar and goal editor spacing, dropdowns, goal pagination and scrolling confined to day sessions');
   } finally {
     await ctx.close();
   }
@@ -665,20 +1300,29 @@ async function captureScreenshots() {
     for (const [name,id] of [['twilight','sam'],['flower-meadow','mia']]) {
       if (id !== 'sam') await chooseRole(page,id);
       await page.getByRole('heading',{name:id === 'sam' ? 'Sam' : 'Mia',exact:true}).waitFor();
+      const child = id === 'sam' ? 'boy' : 'girl';
+      await checkArtwork(page,name,child);
       await shot(name+'-home');
       await navigateStudy(page);
+      await checkArtwork(page,name+'-study',child+'-seated-reading');
       await pickTimelapse(page);
       await page.waitForFunction(() => document.querySelector('#camera-view')?.readyState >= 2);
       await shot(name+'-study');
-      await addStudy(page,'Math',10,'timelapse');
       if (id === 'mia') {
-        await button(page,'Back to Home').click();
-        await navigateStudy(page);
+        await button(page,'Timer only').click();
         await addStudy(page,'Science',12);
       }
-      await nav(page,'My Sessions');
-      await page.getByRole('heading',{name:'My Sessions',exact:true}).waitFor();
+      await nav(page,'Sessions');
+      await page.getByRole('heading',{name:'Sessions',exact:true}).waitFor();
+      await checkArtwork(page,name+'-my-sessions',child+'-seated');
+      if (id === 'mia') assert.match(await page.locator('.day-header p').textContent(),/42 min/);
       await shot(name+'-my-sessions');
+      await page.getByRole('button',{name:'Show calendar, December 2026'}).click();
+      await shot(name+'-sessions-calendar');
+      if (id === 'sam') {
+        await navigateStudy(page);
+        await addStudy(page,'Math',10,'timelapse');
+      }
     }
     await chooseRole(page,'parent');
     await requireText(page,'30 / 60 min');
@@ -686,7 +1330,7 @@ async function captureScreenshots() {
     await nav(page,'Goals');
     await page.getByRole('heading',{name:'Sam’s goals'}).waitFor();
     await shot('parent-goals');
-    console.log('PASS eight 1440 px reference screenshots captured');
+    console.log('PASS ten 1440 px reference screenshots captured, including both Sessions views');
   } finally {
     await ctx.close();
   }
@@ -759,7 +1403,7 @@ try {
   await mkdir(destination,{recursive:true});
   browser = await chromium.launch({executablePath,args,headless:true});
   console.log('Chromium engine ' + browser.version() + ' on ' + process.platform);
-  const checks = {captureScreenshots,sharedFlow,interruptions,goalAndCalendar,repeatSubjects,offlineAndExpiry,mobileChecks,fixedLayout,nativeCamera,nativeFallback:() => nativeCamera(true)};
+  const checks = {captureScreenshots,sharedFlow,interruptions,goalAndCalendar,customGoals,familySettings,accountSettings,repeatSubjects,offlineAndExpiry,mobileChecks,fixedLayout,nativeCamera,nativeFallback:() => nativeCamera(true)};
   const failures = [];
   for (const [name,check] of Object.entries(checks)) {
     if (process.env.MERIT_BROWSER_CASE && process.env.MERIT_BROWSER_CASE !== name) continue;

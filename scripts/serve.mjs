@@ -13,14 +13,24 @@ const server = createServer(async (request, response) => {
       return;
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.pathname === '/config.js' && process.env.MERIT_TEST_FIXTURE === '1') {
+      response.writeHead(200, {'Content-Type':'text/javascript','Cache-Control':'no-store'});
+      response.end("export const localFixture=true, projectUrl='', publishableKey='';");
+      return;
+    }
+    if (url.pathname === '/vendor/supabase.js') {
+      response.writeHead(200, {'Content-Type':'text/javascript'});
+      createReadStream(new URL('../node_modules/@supabase/supabase-js/dist/umd/supabase.js',import.meta.url)).pipe(response);
+      return;
+    }
     const filename = path.resolve(root, '.' + (url.pathname === '/' ? '/index.html' : decodeURIComponent(url.pathname)));
     if (!filename.startsWith(root) || !(await stat(filename)).isFile()) throw new Error('Not found');
     response.writeHead(200, {
       'Content-Type': types[path.extname(filename)] ?? 'application/octet-stream',
       'Cache-Control': 'no-cache',
       'X-Content-Type-Options': 'nosniff',
-      'Permissions-Policy': 'camera=(self), microphone=(), display-capture=()',
-      'Content-Security-Policy': "default-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+      'Permissions-Policy': (process.env.MERIT_TEST_FIXTURE === '1' ? 'camera=(self)' : 'camera=()') + ', microphone=(), display-capture=()',
+      'Content-Security-Policy': "default-src 'self'; connect-src 'self' https://iufavhgyvbkznonwpymq.supabase.co; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
     });
     if (request.method === 'HEAD') return response.end();
     createReadStream(filename).pipe(response);

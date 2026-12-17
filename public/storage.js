@@ -1,10 +1,17 @@
-import { award, durationMs, expiryMs } from './domain.js';
+import { accountFieldLimits, award, demoAccounts, durationMs, expiryMs, profiles } from './domain.js';
 import { sampleData } from './seed.js';
 
-const name = 'merit-local-v1';
+let name = 'merit-local-v1';
 const stores = ['sessions', 'goals', 'credits', 'clips', 'frames', 'active', 'meta'];
 let database;
-const changes = typeof BroadcastChannel === 'function' ? new BroadcastChannel('merit-data') : null;
+let changes = typeof BroadcastChannel === 'function' ? new BroadcastChannel('merit-data') : null;
+
+export function useAccount(userId) {
+  if (database) throw new Error('Reload to switch accounts.');
+  name = 'merit-device-' + userId;
+  changes?.close();
+  changes = new BroadcastChannel(name);
+}
 
 const request = operation => new Promise((resolve, reject) => {
   operation.onsuccess = () => resolve(operation.result);
@@ -16,7 +23,7 @@ function open() {
     const upgrade = indexedDB.open(name, 1);
     upgrade.onupgradeneeded = () => {
       const db = upgrade.result;
-      for (const store of stores) {
+      for (const store of name === 'merit-local-v1' ? stores : ['active']) {
         const keyPath = store === 'frames' ? ['clipId','sequence'] : store === 'active' ? 'studentId' : 'id';
         const table = db.createObjectStore(store, {keyPath});
         if (['sessions','goals','credits','clips'].includes(store)) table.createIndex('student', 'studentId');
@@ -87,6 +94,62 @@ export function subscribe(callback) {
   changes?.addEventListener('message', callback);
 }
 
+async function linkedStudentIds(meta) {
+  const family = await request(meta.get('family-links'));
+  return family?.studentIds ?? Object.keys(profiles);
+}
+
+async function accountOverrides(meta) {
+  return (await request(meta.get('account-settings')))?.accounts ?? {};
+}
+
+export function readSettings() {
+  return transaction(['meta'], 'readonly', async ({meta}) => {
+    const [links, overrides] = await Promise.all([linkedStudentIds(meta), accountOverrides(meta)]);
+    const accounts = Object.fromEntries(Object.entries(demoAccounts).map(([id, details]) => [id,{...details,...overrides[id]}]));
+    return {links,accounts};
+  });
+}
+
+export async function saveAccount(id, changesByField) {
+  if (!Object.hasOwn(demoAccounts,id)) throw new Error('Demo account is unavailable.');
+  const updates = {};
+  for (const [field,maximum] of Object.entries(accountFieldLimits)) {
+    if (!Object.hasOwn(changesByField,field)) continue;
+    const value = changesByField[field];
+    if (typeof value !== 'string' || !value.trim() || value.length > maximum) {
+      throw new Error('Enter a valid name, username and demo password.');
+    }
+    updates[field] = field === 'password' ? value : value.trim();
+  }
+  if (!Object.keys(updates).length) return;
+  const account = await transaction(['meta'], 'readwrite', async ({meta}) => {
+    const accounts = await accountOverrides(meta);
+    if (updates.username && Object.keys(demoAccounts).some(other => other !== id &&
+      (accounts[other]?.username ?? demoAccounts[other].username).toLowerCase() === updates.username.toLowerCase())) {
+      throw new Error('That username is already in use.');
+    }
+    accounts[id] = {...accounts[id],...updates};
+    meta.put({id:'account-settings',accounts});
+    return {...demoAccounts[id],...accounts[id]};
+  });
+  changes?.postMessage('account-settings');
+  return account;
+}
+
+export async function setFamilyLink(studentId, linked) {
+  if (!Object.hasOwn(profiles, studentId)) throw new Error('Student profile is unavailable.');
+  const changed = await transaction(['meta'], 'readwrite', async ({meta}) => {
+    const studentIds = await linkedStudentIds(meta);
+    if (studentIds.includes(studentId) === linked) return false;
+    const updated = Object.keys(profiles).filter(id => id === studentId ? linked : studentIds.includes(id));
+    meta.put({id:'family-links', studentIds:updated});
+    return true;
+  });
+  if (changed) changes?.postMessage('family-links');
+  return changed;
+}
+
 export async function saveGoal(goal) {
   if (!Number.isSafeInteger(goal.target) || goal.target < 1) throw new Error('Enter a positive whole number of minutes.');
   await transaction(['goals'], 'readwrite', async ({goals}) => {
@@ -138,6 +201,15 @@ export function saveFrame(record, sequence, blob) {
     verifyOwner(await request(active.get(record.studentId)), record);
     frames.put({clipId:record.id, sequence, studentId:record.studentId, blob});
     active.put(record);
+  });
+}
+
+export function clearCompletedTimer(record) {
+  return transaction(['active'], 'readwrite', async ({active}) => {
+    const current = await request(active.get(record.studentId));
+    if (!current || current.id !== record.id) return;
+    verifyOwner(current,record);
+    active.delete(record.studentId);
   });
 }
 

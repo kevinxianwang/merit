@@ -69,6 +69,7 @@ export class Study {
         if (showEmpty) this.message = 'You can start a new session.';
         return;
       }
+      if (this.store.cloud) saved.mode = saved.runMode = 'timer';
       this.lock = await lockStudent(this.studentId);
       const recovered = {...saved, owner:this.token, state:'paused', updatedAt:Date.now()};
       await this.store.claimActive(recovered, {recover:true, webLock:this.lock.webLock});
@@ -114,7 +115,7 @@ export class Study {
   }
 
   async chooseMode(mode) {
-    if (this.busy || this.record) return;
+    if (this.store.cloud || this.busy || this.record) return;
     this.message = '';
     this.mode = mode;
     if (mode === 'timer') {
@@ -357,7 +358,7 @@ export class Study {
       this.message = '';
     } catch {
       this.failedFinish = true;
-      this.message = 'Your session could not be saved. Progress is still here. Free browser storage and retry Finish.';
+      this.message = this.store.cloud ? 'Your session is still on this device. Check your connection and retry Finish.' : 'Your session could not be saved. Progress is still here. Free browser storage and retry Finish.';
     } finally {
       this.busy = false;
       this.update(true);

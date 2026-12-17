@@ -1,17 +1,24 @@
-import * as store from './storage.js';
+let store;
+let ownedRoles;
 import { Study } from './study.js';
-import { asDate, clockLabel, dateKey, profiles } from './domain.js';
-import { dashboard, goalsPerPage, goalsView, header, home, icon, ordered, safe, studentSessions, studyView, targetSummary } from './views.js';
+import { accountFieldLimits, asDate, clockLabel, dateKey, demoAccounts, profiles, shiftDay, subjects } from './domain.js';
+import { dashboard, goalsPerPage, goalsView, header, home, icon, noLinkedStudents, ordered, safe, settingsView,
+  studentSessions, studyView, targetSummary } from './views.js';
 
 const root = document.querySelector('#app');
 const replay = document.querySelector('#replay');
 const info = document.querySelector('#info');
-const validViews = {parent:['dashboard','goals'], sam:['home','study','sessions'], mia:['home','study','sessions']};
+const studentViews = ['home','study','sessions','settings'];
+const validViews = {parent:['dashboard','goals','settings'], sam:studentViews, mia:studentViews};
 const initialRole = sessionStorage.getItem('merit-role');
 let role = Object.hasOwn(validViews, initialRole) ? initialRole : 'sam';
 let parentChild = profiles[sessionStorage.getItem('merit-child')]?.id ?? 'sam';
 let view = validViews[role].includes(location.hash.slice(1)) ? location.hash.slice(1) : validViews[role][0];
-let data = {sessions:[], goals:[], clips:[], balance:0};
+const emptyData = {sessions:[], goals:[], clips:[], balance:0};
+let data = emptyData;
+let linkedStudents = [];
+let accounts = demoAccounts;
+let accountEditor;
 const calendars = {};
 let editor;
 let editorOpen = false;
@@ -19,6 +26,7 @@ let goalPage = 0;
 let notice = '';
 let transition = false;
 let queuedRole;
+let pendingSettingsRefresh = false;
 let initialized = false;
 let renderIndex = 0;
 let dataIndex = 0;
@@ -28,7 +36,10 @@ let playback;
 
 const study = new Study(store, refresh => {
   if (!initialized || transition) return;
-  if (refresh) void refreshData();
+  if (refresh) void refreshData().catch(() => {
+    notice = 'Unable to refresh your study data. Check your connection and try again.';
+    render();
+  });
   else render();
 }, elapsed => {
   const timer = document.querySelector('#elapsed');
@@ -36,6 +47,11 @@ const study = new Study(store, refresh => {
 });
 
 const studentId = () => role === 'parent' ? parentChild : role;
+const namedStudent = id => {
+  const account = accounts[id];
+  const artwork = profiles[id] ?? (account.theme === 'meadow' ? profiles.mia : profiles.sam);
+  return {...artwork,id,name:account.name};
+};
 const today = () => dateKey(new Date());
 const calendarKey = () => role + ':' + studentId();
 const getCalendar = () => calendars[calendarKey()] ??= {month:today(), selected:today()};
@@ -43,14 +59,15 @@ const getCalendar = () => calendars[calendarKey()] ??= {month:today(), selected:
 function remember() {
   history.replaceState(null,'','#' + view);
   sessionStorage.setItem('merit-role',role);
-  sessionStorage.setItem('merit-child',parentChild);
+  if (parentChild) sessionStorage.setItem('merit-child',parentChild);
+  else sessionStorage.removeItem('merit-child');
 }
 
 function preserveFocus() {
   const focused = document.activeElement;
   if (!root.contains(focused)) return undefined;
   if (focused.id) return '#' + CSS.escape(focused.id);
-  for (const attr of ['data-clip','data-date','data-child','data-goal','data-view','data-month','data-mode','data-action','data-goal-page','data-session-day']) {
+  for (const attr of ['data-clip','data-date','data-child','data-goal','data-view','data-month','data-week','data-toggle-calendar','data-mode','data-action','data-goal-page','data-session-day','data-unlink']) {
     if (focused.hasAttribute(attr)) {
       return focused.tagName.toLowerCase() + '[' + attr + '="' + CSS.escape(focused.getAttribute(attr)) + '"]';
     }
@@ -63,9 +80,13 @@ function render({focusMain = false} = {}) {
   const focused = preserveFocus();
   const previousRows = root.querySelector('.rows');
   const previousScrollTop = previousRows?.scrollTop;
+  const previousSettings = !focusMain && root.querySelector(`.settings-main[data-account="${role}"]`);
+  const settingsScrollTop = previousSettings ? previousSettings.scrollTop : 0;
+  const enteredCode = previousSettings ? root.querySelector('#link-code')?.value : undefined;
   thumbnailURLs.forEach(url => URL.revokeObjectURL(url));
   thumbnailURLs = [];
-  const profile = profiles[studentId()];
+  const id = studentId();
+  const profile = id ? namedStudent(id) : undefined;
   const activeRecording = role !== 'parent' && study.anchor && study.record.runMode === 'timelapse';
   document.body.className = role === 'parent' ? 'parent' : profile.theme;
   document.title = activeRecording ? '● Recording · Merit' : 'Merit';
@@ -73,17 +94,23 @@ function render({focusMain = false} = {}) {
   goalPage = Math.min(goalPage, Math.max(0, Math.ceil(data.goals.length / goalsPerPage) - 1));
   let content;
   switch (view) {
-    case 'dashboard': content = dashboard(profile,data,getCalendar(),currentDay,goalPage); break;
-    case 'goals': content = goalsView(profile,data,editor,currentDay,goalPage,editorOpen); break;
+    case 'dashboard': content = profile ? dashboard(profile,data,getCalendar(),currentDay,goalPage,linkedStudents.map(namedStudent)) : noLinkedStudents(view); break;
+    case 'goals': content = profile ? goalsView(profile,data,editor,currentDay,goalPage,editorOpen,linkedStudents.map(namedStudent)) : noLinkedStudents(view); break;
     case 'study': content = studyView(profile,data,study); break;
     case 'sessions': content = studentSessions(profile,data,getCalendar(),currentDay); break;
+    case 'settings': content = settingsView(role,linkedStudents,accounts,accountEditor?.draft,store.cloud ? store.email : null); break;
     default: content = home(profile,data,currentDay,Boolean(study.record),goalPage); break;
   }
-  root.innerHTML = header(role,view,activeRecording) + (notice ? `<p class="notice" role="status">${safe(notice)}</p>` : '') + content;
+  root.innerHTML = header(role,view,activeRecording,ownedRoles?.map(id => [id,id === 'parent' ? 'Parent' : accounts[id].name])) + (notice ? `<p class="notice" role="status">${safe(notice)}</p>` : '') + content;
   if (focusMain) root.querySelector('#main').focus({preventScroll:true});
   else if (focused) root.querySelector(focused)?.focus({preventScroll:true});
   const rows = root.querySelector('.rows');
   if (!focusMain && rows && previousRows?.dataset.sessionDay === rows.dataset.sessionDay) rows.scrollTop = previousScrollTop;
+  if (view === 'settings' && previousSettings) {
+    root.querySelector('.settings-main').scrollTop = settingsScrollTop;
+    const codeInput = root.querySelector('#link-code');
+    if (codeInput && enteredCode !== undefined) codeInput.value = enteredCode;
+  }
   const video = root.querySelector('#camera-view');
   if (video) study.mount(video);
   for (const thumbnail of root.querySelectorAll('[data-thumbnail]')) {
@@ -100,16 +127,35 @@ function render({focusMain = false} = {}) {
 }
 
 async function refreshData(options) {
-  const profile = studentId();
   const index = ++dataIndex;
-  const snapshot = await store.readProfile(profile);
-  if (profile !== studentId() || dataIndex !== index) return;
+  const currentRole = role;
+  const selected = parentChild;
+  const settings = await store.readSettings();
+  const {links} = settings;
+  const nextChild = links.includes(selected) ? selected : links[0] ?? null;
+  const id = currentRole === 'parent' ? nextChild : currentRole;
+  const calendar = calendars[currentRole + ':' + id] ?? {selected:today(),month:today()};
+  const snapshot = id ? await store.readProfile(id,{...calendar,includeCalendar:view === 'dashboard' || view === 'sessions'}) : emptyData;
+  if (role !== currentRole || selected !== parentChild || dataIndex !== index) return;
+  linkedStudents = links;
+  accounts = settings.accounts;
   data = snapshot;
-  if (!transition) render(options);
+  if (role === 'parent' && parentChild !== nextChild) {
+    parentChild = nextChild;
+    closeReplay();
+    editor = undefined;
+    editorOpen = false;
+    goalPage = 0;
+    if (view === 'goals') defaultEditor();
+    remember();
+  }
+  if (initialized && !transition) render(options);
 }
 
 function makeEditor(goal) {
-  return {original:goal ?? null, draft:goal ? {...goal, target:String(goal.target)} :
+  const subject = goal?.subject || '';
+  const choice = !subject || subjects.includes(subject) ? subject : 'Other';
+  return {original:goal ?? null, choice, customSubject:choice === 'Other' ? subject : '', draft:goal ? {...goal, target:String(goal.target)} :
     {id:crypto.randomUUID(), studentId:studentId(), target:'30', subject:'', period:'daily'}};
 }
 
@@ -121,10 +167,18 @@ function defaultEditor() {
 function isDirty() {
   if (!editor) return false;
   const initial = editor.original ?? {subject:'',target:30,period:'daily'};
+  if (editor.choice === 'Other' && !editor.draft.subject) return true;
   return ['subject','target','period'].some(key => String(initial[key]) !== String(editor.draft[key]));
 }
 
+function accountChanges() {
+  if (!accountEditor) return {};
+  const {original,draft} = accountEditor;
+  return Object.fromEntries(Object.entries(draft).filter(([field,value]) => value !== original[field]));
+}
+
 function discardAllowed() {
+  if (Object.keys(accountChanges()).length) return window.confirm('Discard your unsaved account changes?');
   return !isDirty() || window.confirm('Discard your unsaved goal changes?');
 }
 
@@ -139,13 +193,17 @@ function finishTransition(options) {
   queuedRole = undefined;
   transition = false;
   render(options);
+  if (pendingSettingsRefresh) {
+    pendingSettingsRefresh = false;
+    void refreshData().catch(() => {});
+  }
   if (next && next !== role) void switchRole(next);
 }
 
 async function navigate(target, addGoal = false) {
   if (transition || study.busy || !validViews[role].includes(target)) return;
   if (target === view && !addGoal) return;
-  if (view === 'goals' && !discardAllowed()) return;
+  if (!discardAllowed()) return;
   transition = true;
   try {
     closeReplay();
@@ -155,6 +213,7 @@ async function navigate(target, addGoal = false) {
       if (!study.record && !study.blocked) study.resetUI();
     }
     editor = undefined;
+    accountEditor = undefined;
     editorOpen = addGoal;
     goalPage = 0;
     view = target;
@@ -170,6 +229,7 @@ async function navigate(target, addGoal = false) {
 }
 
 async function switchRole(next) {
+  if (!Object.hasOwn(validViews,next) || (ownedRoles && !ownedRoles.includes(next))) return;
   if (transition) { queuedRole = next; return; }
   if (next === role) return;
   if (study.busy || !discardAllowed()) {
@@ -181,8 +241,9 @@ async function switchRole(next) {
     closeReplay();
     await study.select(next === 'parent' ? null : next);
     role = next;
-    view = validViews[role][0];
+    if (view !== 'settings') view = validViews[role][0];
     editor = undefined;
+    accountEditor = undefined;
     editorOpen = false;
     goalPage = 0;
     notice = '';
@@ -196,7 +257,7 @@ async function switchRole(next) {
 }
 
 async function switchChild(next) {
-  if (role !== 'parent' || next === parentChild || transition || !discardAllowed()) return;
+  if (role !== 'parent' || next === parentChild || !linkedStudents.includes(next) || transition || !discardAllowed()) return;
   transition = true;
   try {
     closeReplay();
@@ -215,6 +276,87 @@ async function switchChild(next) {
   }
 }
 
+async function updateFamilyLink(student,linked) {
+  if (transition || view !== 'settings') return;
+  transition = true;
+  try {
+    const changed = await store.setFamilyLink(student,linked);
+    const name = accounts[student].name;
+    const parent = accounts.parent.name;
+    notice = linked ? name + (changed ? ' is now linked to ' : ' is already linked to ') + parent + '.' :
+      name + ' is no longer linked to ' + parent + '.';
+    if (linked && changed) root.querySelector('#link-code').value = '';
+    await refreshData();
+  } catch {
+    notice = 'The family link could not be updated. Try again.';
+  } finally {
+    finishTransition();
+    if (document.activeElement === document.body) {
+      const target = root.querySelector('#link-code') ?? root.querySelector('#family-title');
+      target?.focus();
+    }
+  }
+}
+
+function linkFamily(codeInput) {
+  const code = codeInput.value.trim().toUpperCase();
+  if (store.cloud) {
+    if (transition) return;
+    transition = true;
+    store.linkCode(role,code).then(async () => {
+      codeInput.value = '';
+      await refreshData();
+      notice = 'Family link saved.';
+    }).catch(error => { notice = error.message; }).finally(() => finishTransition());
+    return;
+  }
+  const student = role === 'parent' ? Object.keys(profiles).find(id => demoAccounts[id].code === code) :
+    code === demoAccounts.parent.code ? role : undefined;
+  if (!student) {
+    codeInput.setCustomValidity('Enter a valid ' + (role === 'parent' ? 'student' : 'parent') + ' code.');
+    codeInput.reportValidity();
+    return;
+  }
+  void updateFamilyLink(student,true);
+}
+
+function openAccountEditor() {
+  const original = accounts[role];
+  const draft = Object.fromEntries((store.cloud ? ['name'] : Object.keys(accountFieldLimits)).map(field => [field,original[field]]));
+  accountEditor = {original,draft};
+  notice = '';
+  render();
+  root.querySelector('#account-name').focus();
+}
+
+async function saveAccount(form) {
+  if (transition || view !== 'settings' || !accountEditor) return;
+  for (const input of [form.elements.name,form.elements.username,form.elements.password].filter(Boolean)) {
+    accountEditor.draft[input.name] = input.value;
+    if (!input.value.trim()) {
+      input.setCustomValidity('Enter a value for this field.');
+      input.reportValidity();
+      return;
+    }
+  }
+  transition = true;
+  try {
+    const saved = await store.saveAccount(role,accountChanges());
+    if (store.cloud) await refreshData();
+    if (saved) {
+      dataIndex++;
+      accounts = {...accounts,[role]:saved};
+    }
+    accountEditor = undefined;
+    notice = 'Account details saved.';
+  } catch (error) {
+    notice = error.message || 'The account could not be saved. Try again.';
+  } finally {
+    finishTransition();
+    if (!accountEditor) root.querySelector('#edit-account')?.focus();
+  }
+}
+
 function showEditor(goal) {
   if (role !== 'parent' || !discardAllowed()) return;
   editor = makeEditor(goal);
@@ -227,6 +369,8 @@ function showEditor(goal) {
 
 async function editSubmit(form) {
   if (role !== 'parent' || transition || !editor) return;
+  updateDraft(form);
+  if (!form.reportValidity()) return;
   const target = form.elements.target;
   const value = Number(target.value);
   if (!/^\d+$/.test(target.value) || !Number.isSafeInteger(value) || value <= 0) {
@@ -237,7 +381,7 @@ async function editSubmit(form) {
   transition = true;
   const goal = {...editor.draft, target:value};
   try {
-    await store.saveGoal(goal);
+    await store.saveGoal(goal,Boolean(editor.original));
     editor = makeEditor(goal);
     editorOpen = false;
     notice = 'Goal saved.';
@@ -267,10 +411,22 @@ async function removeGoal() {
 }
 
 function updateDraft(form) {
-  editor.draft = {...editor.draft, subject:form.elements.subject.value, period:form.elements.period.value,
+  editor.choice = form.elements.subject.value;
+  const custom = form.elements.customSubject;
+  const other = editor.choice === 'Other';
+  if (other) {
+    editorOpen = true;
+    form.closest('.goals-layout').dataset.goalPane = 'editor';
+  }
+  custom.closest('.custom-goal-field').hidden = !other;
+  custom.disabled = !other;
+  editor.customSubject = custom.value;
+  const subject = other ? custom.value.trim() : editor.choice;
+  custom.setCustomValidity(other && !subject ? 'Enter a goal name.' : '');
+  editor.draft = {...editor.draft, subject, period:form.elements.period.value,
     target:form.elements.target.value};
   form.elements.target.setCustomValidity('');
-  form.querySelector('#target-summary').textContent = targetSummary(editor.draft);
+  form.querySelector('#target-summary').textContent = targetSummary(editor.draft,editor.choice);
 }
 
 function clearPlayback() {
@@ -385,11 +541,40 @@ root.addEventListener('click', async event => {
     if (d.view) {
       event.preventDefault();
       await navigate(d.view,d.add === 'true');
+    } else if ('signOut' in d && store.cloud) {
+      if (study.busy || !discardAllowed()) return;
+      await study.leave(true,true);
+      await store.signOut();
     } else if ('info' in d) info.showModal();
-    else if (d.child) await switchChild(d.child);
-    else if (d.date) {
+    else if ('editAccount' in d) openAccountEditor();
+    else if ('cancelAccount' in d) {
+      accountEditor = undefined;
+      notice = '';
+      render();
+      root.querySelector('#edit-account').focus();
+    } else if ('togglePassword' in d) {
+      const password = root.querySelector('#demo-password');
+      const show = password.type === 'password';
+      password.type = show ? 'text' : 'password';
+      button.textContent = show ? 'Hide password' : 'Show password';
+    } else if (d.unlink && view === 'settings') {
+      const student = role === 'parent' ? d.unlink : role;
+      if (window.confirm('Unlink ' + accounts[student].name + ' from ' + accounts.parent.name + '?')) await updateFamilyLink(student,false);
+    } else if (d.child) await switchChild(d.child);
+    else if ('toggleCalendar' in d) {
+      const calendar = getCalendar();
+      calendar.monthOpen = !calendar.monthOpen;
+      if (calendar.monthOpen) calendar.month = calendar.selected;
+      if (store.cloud) await refreshData();
+      else render();
+    } else if (d.date || d.week) {
       root.querySelector('.rows')?.scrollTo(0,0);
-      getCalendar().selected = d.date;
+      const calendar = getCalendar();
+      calendar.selected = d.date || shiftDay(calendar.selected,7 * Number(d.week));
+      if (view === 'sessions') {
+        calendar.month = calendar.selected;
+        if (d.date) calendar.monthOpen = false;
+      }
       await store.purgeExpired();
       await refreshData();
     } else if (d.month) {
@@ -398,7 +583,8 @@ root.addEventListener('click', async event => {
       month.setDate(1);
       month.setMonth(month.getMonth() + Number(d.month));
       calendar.month = dateKey(month);
-      render();
+      if (store.cloud) await refreshData();
+      else render();
     } else if (d.goalPage && button.getAttribute('aria-disabled') !== 'true') {
       goalPage += Number(d.goalPage);
       render();
@@ -429,6 +615,10 @@ root.addEventListener('click', async event => {
 
 root.addEventListener('input', event => {
   if (event.target.form?.id === 'goal-form' && editor) updateDraft(event.target.form);
+  else if (event.target.form?.id === 'account-form' && accountEditor) {
+    accountEditor.draft[event.target.name] = event.target.value;
+    event.target.setCustomValidity('');
+  } else if (event.target.id === 'link-code') event.target.setCustomValidity('');
 });
 root.addEventListener('change', event => {
   if (event.target.id === 'demo-role') void switchRole(event.target.value);
@@ -438,9 +628,16 @@ root.addEventListener('change', event => {
   }
 });
 root.addEventListener('submit', event => {
-  if (event.target.id !== 'goal-form') return;
-  event.preventDefault();
-  void editSubmit(event.target);
+  if (event.target.id === 'goal-form') {
+    event.preventDefault();
+    void editSubmit(event.target);
+  } else if (event.target.id === 'family-link-form') {
+    event.preventDefault();
+    linkFamily(event.target.elements.code);
+  } else if (event.target.id === 'account-form') {
+    event.preventDefault();
+    void saveAccount(event.target);
+  }
 });
 
 replay.addEventListener('click', event => {
@@ -456,8 +653,8 @@ replay.addEventListener('close', () => {
 });
 info.addEventListener('click', async event => {
   if (event.target.closest('[data-close-info]')) info.close();
-  if (!event.target.closest('[data-reset-demo]') || transition ||
-      !window.confirm('Reset Merit? This clears local sessions, points, goals and clips, then restores the fictional samples.')) return;
+  if (store.cloud || !event.target.closest('[data-reset-demo]') || transition ||
+      !window.confirm('Reset Merit? This clears local sessions, points, goals, clips, account edits and family links, then restores the fictional samples.')) return;
   transition = true;
   try {
     await store.reset();
@@ -467,6 +664,7 @@ info.addEventListener('click', async event => {
     view = 'home';
     for (const key of Object.keys(calendars)) delete calendars[key];
     editor = undefined;
+    accountEditor = undefined;
     editorOpen = false;
     goalPage = 0;
     notice = 'Demo reset.';
@@ -480,10 +678,15 @@ info.addEventListener('click', async event => {
   }
 });
 window.addEventListener('beforeunload', event => {
-  if (isDirty()) { event.preventDefault(); event.returnValue = ''; }
+  if (isDirty() || Object.keys(accountChanges()).length) { event.preventDefault(); event.returnValue = ''; }
 });
-store.subscribe(async event => {
-  if (!initialized || transition || ![studentId(),'clips','reset'].includes(event.data)) return;
+async function onStoreChange(event) {
+  if (!initialized) return;
+  if (transition) {
+    if (['family-links','account-settings','reset'].includes(event.data)) pendingSettingsRefresh = true;
+    return;
+  }
+  if (![studentId(),'clips','reset','family-links','account-settings'].includes(event.data)) return;
   if (playback && (event.data === 'clips' || event.data === 'reset')) {
     const current = playback;
     const available = await store.getClip(current.id,current.clipId,{thumbnail:true}).catch(() => []);
@@ -491,12 +694,13 @@ store.subscribe(async event => {
   }
   if (event.data === 'reset') {
     editor = undefined;
+    accountEditor = undefined;
     editorOpen = false;
     goalPage = 0;
     for (const key of Object.keys(calendars)) delete calendars[key];
   }
   await refreshData().catch(() => {});
-});
+}
 let currentDay = today();
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && initialized) {
@@ -509,19 +713,33 @@ setInterval(() => {
   void store.purgeExpired().then(() => refreshData()).catch(() => {});
 }, 30_000);
 
-async function initialize() {
+export async function openMerit(backend,settings) {
+  store = backend;
+  study.store = store;
+  if (settings) {
+    ownedRoles = settings.roles;
+    for (const key of Object.keys(validViews)) delete validViews[key];
+    for (const key of ownedRoles) validViews[key] = key === 'parent' ? ['dashboard','goals','settings'] : studentViews;
+    accounts = settings.accounts;
+    role = ownedRoles.includes(initialRole) ? initialRole : ownedRoles.find(id => accounts[id].slot === 'sam') ?? ownedRoles[0];
+    parentChild = sessionStorage.getItem('merit-child');
+    view = validViews[role].includes(location.hash.slice(1)) ? location.hash.slice(1) : validViews[role][0];
+  }
+  store.subscribe(onStoreChange);
   try {
     await store.initialize();
     await store.purgeExpired();
     await study.select(role === 'parent' ? null : role);
-    data = await store.readProfile(studentId());
+    await refreshData();
     if (view === 'goals') defaultEditor();
     initialized = true;
     remember();
     render();
-    if ('serviceWorker' in navigator) await navigator.serviceWorker.register('/sw.js').catch(() => {});
-  } catch {
+    if ('serviceWorker' in navigator) {
+      await navigator.serviceWorker.register(store.cloud ? '/sw.js' : '/sw.js?fixture=1').catch(() => {});
+    }
+  } catch (error) {
+    if (store.cloud) throw error;
     root.innerHTML = '<main id="main" tabindex="-1" class="startup"><h1>Merit could not open</h1><p>Browser storage must be available on this device. Check storage settings and reload.</p></main>';
   }
 }
-void initialize();

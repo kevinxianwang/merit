@@ -7,9 +7,15 @@
     "dev": "node scripts/serve.mjs",
     "test": "node --test tests/domain.test.mjs",
     "test:browser": "node tests/browser.mjs",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "build": "node scripts/build.mjs",
+    "test:accounts": "node tests/accounts.mjs"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.3",
     "playwright": "1.65.1"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.1"
   }
 }

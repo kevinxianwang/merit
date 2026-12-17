@@ -5,6 +5,13 @@ export const profiles = {
   mia: { id:'mia', name:'Mia', theme:'meadow', scenery:'flower-meadow', child:'girl', pet:'bunny', petName:'Bunny' }
 };
 
+export const demoAccounts = {
+  parent: { name:'Demo Parent', username:'merit.parent', password:'MeritParent!', code:'PARENT-7M4K' },
+  sam: { name:profiles.sam.name, username:'merit.sam', password:'MeritSam!', code:'SAM-2R9W' },
+  mia: { name:profiles.mia.name, username:'merit.mia', password:'MeritMia!', code:'MIA-6T3N' }
+};
+export const accountFieldLimits = {name:40, username:40, password:128};
+
 export const expiryMs = 7 * 24 * 60 * 60 * 1000;
 export const frameGapMs = 15_000;
 
@@ -64,9 +71,13 @@ export function goalProgress(goal, sessions, day) {
     total + (!goal.subject || goal.subject === session.subject ? timeInWindow(session, window) : 0), 0));
 }
 
+export function activityLabel(subject) {
+  return subjects.includes(subject) ? subject.toLowerCase() : subject || 'study';
+}
+
 export function goalLabel(goal) {
   const period = goal.period === 'daily' ? 'Daily' : 'Weekly';
-  return period + (goal.subject ? ' ' + goal.subject.toLowerCase() : ' study');
+  return period + ' ' + activityLabel(goal.subject);
 }
 
 export function award(activeMs, remainderMs) {

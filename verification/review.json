@@ -1,35 +1,31 @@
 {
   "design": {
     "status": "passed",
-    "evidence": "Compared the desktop and mobile layouts with the approved references and the user\u2019s spacing screenshots. Checked compact typography, consistently aligned dropdowns, and that only the selected day\u2019s session rows scroll. Inspected the regenerated 1440 px and 390 px Parent Dashboard screenshots before the initial push. Checked the Study timer in the running preview at 1512 \u00d7 690 and measured the readout spacing across all seven tested viewports.",
+    "evidence": "Reviewed the signed-out page, onboarding, cloud settings and timer screenshots. Checked the Sam and Mia timer controls and account navigation and Parent settings at desktop and narrow widths. The authenticated student Study view contains the subject picker, timer and Start session. The demo switcher stays in the header. Ordinary accounts have one profile.",
     "artifacts": [
-      "screenshots/twilight-home.png",
-      "screenshots/twilight-study.png",
-      "screenshots/twilight-my-sessions.png",
-      "screenshots/flower-meadow-home.png",
-      "screenshots/flower-meadow-study.png",
-      "screenshots/flower-meadow-my-sessions.png",
-      "screenshots/parent-dashboard.png",
-      "screenshots/parent-goals.png",
-      "screenshots/390-parent-dashboard.png",
-      "screenshots/390-parent-goals.png",
-      "screenshots/390-student-study.png"
+      "screenshots/cloud-signin-390.png",
+      "screenshots/cloud-onboard-320.png",
+      "screenshots/cloud-mia-settings-1440.png",
+      "screenshots/cloud-parent-settings-320.png",
+      "screenshots/cloud-sam-timer-390.png"
     ]
   },
   "devices": {
     "status": "partial",
-    "evidence": "Installed macOS Chrome and its native capture pipeline were tested with fake camera hardware. Mobile pause and layout were tested in 390 px Chromium emulation. Physical iPhone Safari, Android Chrome, phone lock and a real camera were unavailable for this run."
+    "evidence": "Installed desktop Chrome ran the Google handoff and account scenarios. Sized Chromium viewports covered desktop, phone and short landscape. The local prototype suite also uses touch emulation. Physical iPhone and Android devices were unavailable."
   },
   "delivery": {
+    "status": "partial",
+    "evidence": "Source build and account regressions passed. Verified both migrations in Merit, all six protected tables, the timer constraint, wallet trigger and history index. Supabase reported no security advisor findings. The local app reached accounts.google.com/v3/signin/identifier. Awaiting authorized Vercel team, production Site URL and a completed interactive Google sign-in."
+  },
+  "ui-spacing": {
     "status": "passed",
-    "evidence": "The workspace contains the app source, the pinned test dependency, local startup and verification commands, the fictional profiles, eight desktop screenshots, mobile evidence and the limitations in the experiment log.",
+    "evidence": "Chrome at 1440 × 900, 390 × 844, 320 × 568 and 844 × 390 checked the demo header for Parent, Twilight and Flower Meadow, settings fields and family code wrapping, and both timer screens. Reviewed screenshots of the signed-out, onboarding, parent, and both student layouts. The first timer screenshots showed the subject picker touching Start session. Added a responsive gap of at least 8 CSS pixels and verified it in both themes across all four viewport sizes. The sign-in and onboarding controls are at least 44 pixels tall; the narrow form scrolls.",
     "artifacts": [
-      "../AGENTS.md",
-      "../README.md",
-      "../package-lock.json",
-      "../public/index.html",
-      "WORKFLOW.md",
-      "RUN-LOG.md"
+      "screenshots/cloud-sam-timer-320.png",
+      "screenshots/cloud-mia-timer-390.png",
+      "screenshots/cloud-parent-settings-1440.png",
+      "screenshots/cloud-signin-320.png"
     ]
   }
 }

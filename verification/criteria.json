@@ -1,5 +1,5 @@
 {
-  "objective": "An adult can study as Sam or Mia, earn local points once, replay a Timelapse, and see the same record and goal progress as Parent.",
+  "objective": "Sign in with Google, provision a normal parent or student, isolate family data, and switch three owned profiles for the verified demo identity. Ship timer-only study, persist completed sessions exactly once and query bounded history windows.",
   "checks": [
     {
       "id": "domain",
@@ -16,13 +16,22 @@
         "run",
         "test:browser"
       ],
-      "evidence": "Real UI and IndexedDB, mocked interruptions, localhost network audit, Study timer spacing, aligned dropdowns, fixed views and day-list scrolling at desktop and mobile sizes, and current screenshots"
+      "evidence": "Verify account edits, validation, cancellation, cross-tab updates, profile isolation, reload and reset. Check the compact Sessions controls and icon-only Settings gear at supported widths. Keep existing calendar, camera, study and goal regressions covered. Exercise custom goal creation, blank input, edit, reload, switching subjects, and student session credit. Open Sessions by its navigation label and verify its heading in both themes."
+    },
+    {
+      "id": "accounts",
+      "command": [
+        "npm",
+        "run",
+        "test:accounts"
+      ],
+      "evidence": "Exercise onboarding, authenticated navigation, demo switching and narrow layouts with test identities."
     }
   ],
   "review": [
     {
       "id": "design",
-      "evidence": "Compare eight desktop layouts against their matching Drive images and inspect the 390 px layout"
+      "evidence": "Inspect account viewing and editing in Parent, Twilight and Flower Meadow on desktop and phone. Inspect the smaller Sessions controls, gear-only header and required Parent Dashboard calendar states."
     },
     {
       "id": "devices",
@@ -32,6 +41,10 @@
     {
       "id": "delivery",
       "evidence": "Validate the source, setup, sample profiles, screenshots, and known limitations"
+    },
+    {
+      "id": "ui-spacing",
+      "evidence": "For every UI change, inspect the affected parent and student views using the UI spacing review in WORKFLOW.md. Record current states, viewport sizes and visual or measured evidence."
     }
   ]
 }
