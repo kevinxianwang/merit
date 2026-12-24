@@ -1,0 +1,61 @@
+{
+  "glbStatus": 200,
+  "webglAlpha": true,
+  "dragRadians": 1.5708,
+  "fullTurnRadians": 6.2832,
+  "layouts": [
+    {
+      "width": 390,
+      "height": 844,
+      "scrollWidth": 390,
+      "canvasHeight": 792.703125,
+      "hintTop": 797.703125,
+      "hintBottom": 828
+    },
+    {
+      "width": 320,
+      "height": 568,
+      "scrollWidth": 320,
+      "canvasHeight": 516.703125,
+      "hintTop": 521.703125,
+      "hintBottom": 552
+    },
+    {
+      "width": 844,
+      "height": 390,
+      "scrollWidth": 844,
+      "canvasHeight": 349.703125,
+      "hintTop": 354.703125,
+      "hintBottom": 385
+    }
+  ],
+  "observedScratchDelaySeconds": 43.71809999990463,
+  "actions": [
+    {
+      "state": "ClickPeace",
+      "time": 3251.800000190735
+    },
+    {
+      "state": "Idle",
+      "time": 5300.800000190735
+    },
+    {
+      "state": "ClickPeace",
+      "time": 5611.5
+    },
+    {
+      "state": "Idle",
+      "time": 7603.5
+    },
+    {
+      "state": "IdleScratch",
+      "time": 51321.59999990463
+    },
+    {
+      "state": "Idle",
+      "time": 53828.800000190735
+    }
+  ],
+  "touchTap": true,
+  "errors": []
+}

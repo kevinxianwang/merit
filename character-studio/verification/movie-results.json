@@ -1,0 +1,47 @@
+[
+  {
+    "name": "Idle",
+    "duration": 3,
+    "width": 360,
+    "height": 432,
+    "decodedAt": [
+      0.02,
+      0.75,
+      1.5,
+      2.25,
+      2.95
+    ]
+  },
+  {
+    "name": "IdleScratch",
+    "duration": 2.5,
+    "width": 360,
+    "height": 432,
+    "decodedAt": [
+      0.02,
+      0.3,
+      0.75,
+      0.96,
+      1.15,
+      1.38,
+      1.58,
+      2.1,
+      2.46
+    ]
+  },
+  {
+    "name": "ClickPeace",
+    "duration": 2,
+    "width": 360,
+    "height": 432,
+    "decodedAt": [
+      0.02,
+      0.2,
+      0.52,
+      1.04,
+      1.45,
+      1.75,
+      1.95
+    ]
+  }
+]

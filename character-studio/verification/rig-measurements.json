@@ -1,0 +1,86 @@
+{
+  "Idle": {
+    "duration": 3.0,
+    "max_foot_drift_m": 0,
+    "endpoint_matrix_error": 0.0,
+    "contact": []
+  },
+  "IdleScratch": {
+    "duration": 2.5,
+    "max_foot_drift_m": 0,
+    "endpoint_matrix_error": 7.450580596923828e-09,
+    "contact": [
+      {
+        "frame": 19,
+        "tip_distance_mm": {
+          "R \u00b7 index": [
+            -0.16,
+            6.8
+          ],
+          "R \u00b7 middle": [
+            1.02,
+            10.37
+          ]
+        }
+      },
+      {
+        "frame": 24,
+        "tip_distance_mm": {
+          "R \u00b7 index": [
+            3.26,
+            11.27
+          ],
+          "R \u00b7 middle": [
+            7.32,
+            17.1
+          ]
+        }
+      },
+      {
+        "frame": 29,
+        "tip_distance_mm": {
+          "R \u00b7 index": [
+            -0.16,
+            6.8
+          ],
+          "R \u00b7 middle": [
+            1.02,
+            10.37
+          ]
+        }
+      },
+      {
+        "frame": 34,
+        "tip_distance_mm": {
+          "R \u00b7 index": [
+            3.26,
+            11.27
+          ],
+          "R \u00b7 middle": [
+            7.32,
+            17.1
+          ]
+        }
+      },
+      {
+        "frame": 39,
+        "tip_distance_mm": {
+          "R \u00b7 index": [
+            -0.16,
+            6.8
+          ],
+          "R \u00b7 middle": [
+            1.02,
+            10.37
+          ]
+        }
+      }
+    ]
+  },
+  "ClickPeace": {
+    "duration": 2.0,
+    "max_foot_drift_m": 0,
+    "endpoint_matrix_error": 7.450580596923828e-09,
+    "contact": []
+  }
+}

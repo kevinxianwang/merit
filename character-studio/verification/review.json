@@ -1,0 +1,46 @@
+{
+  "ui-spacing": {
+    "status": "passed",
+    "views": [
+      "desktop 1440x900",
+      "phone 390x844",
+      "narrow phone 320x568",
+      "landscape 844x390"
+    ],
+    "states": [
+      "idle",
+      "keyboard focus",
+      "gesture",
+      "rotated"
+    ],
+    "evidence": "E/*.png and browser-results.json"
+  },
+  "devices": {
+    "desktop": "Chrome on macOS",
+    "phone": "Chrome mobile/touch emulation",
+    "physical_phone": "unverified"
+  },
+  "inspection": "Four reference turnarounds, clay and material stages, raised-hand closeups, strip of sampled animation frames and decoded MP4 contact sheets.",
+  "artifacts_sha256": {
+    "Merit Boy.blend": "ca884820f9f8edcf874b50199a037319dc52e77e442a392ee5fcbaa96b128b5b",
+    "artwork/back.png": "d6f52635ebb38f80763de820c66c1ed60db3a4f5feb7ad6c167801b1c50199fa",
+    "artwork/front.png": "36e75fda8002e7eaa84f7670de10df7f7a486e699dfcb65aae4800f7dc3720a3",
+    "artwork/portrait.png": "c443c9b2c28ad9c916534484137e6df8f3c54fdd85f1321aecf252f8c7065f69",
+    "artwork/side.png": "0c82838537c13850c4d2e958b5e1ec97ad9fadb3747344611292c407b81a0e8d",
+    "artwork/three-quarter.png": "8f62a823b6d849322009ace65e614779c5948fd04bed9100d5dc278363121484",
+    "motion/ClickPeace.mp4": "456830513e6d7343dc17f5cdf75c9ff004004b2c3b070c53d92a4d4de43dcc7c",
+    "motion/Idle.mp4": "13fa2821bdd6b7c706eb4b97880e60579062ce6491f12687dc4496536cdf9073",
+    "motion/IdleScratch.mp4": "bc16bbfe399fdbe4ad6f79f2fcb02079bd744fef03ae1f61f3b04cf045b42344",
+    "source/anatomy.py": "39a28fdca671b463979e35e79258a823364c9c879caad1584d6fb3f9adb82e01",
+    "source/build.py": "6aee3e0fdbeb1d4f8bbff96a2c7c3acadc7cb70926e735ce79e6765ec2b78dfb",
+    "source/details.py": "9d4b5b4120b10cdc2b61ffc443cd6867b46e20010efe6a4a7cbc90592232b826",
+    "source/inspect_rig.py": "d6e50d3c9eeac1a13c26fd09456d6c6ad555cf70f2387cc19692869135ac4dbe",
+    "source/performance.py": "3848362f0d175997d5fe1f0f2dada770e5964241ff32d149e88894c3cad6020c",
+    "source/plates.py": "bb2211192d85babf60674450cf2733b93fc0c5191d1bf8ea1c453a8144963217",
+    "source/rebuild.py": "945de881ea098c44e5c42b1a1677cdcaed202bae3294b15b5d159756c2f440ea",
+    "source/surfaces.py": "8e846bbb8567ecadea8cfd17b872f4488751816901117fb0ca8f524157896b5d",
+    "preview/index.html": "954d7fd76ca9c9638ba0e60e638fc23b307afce1d5f6b981649b7ca2b0a69e8d",
+    "preview/merit-boy.glb": "41d2196bb64cdab5f98463a8f76bc49d671d942caf131a64f3029d2908fe06e0",
+    "preview/viewer.js": "3b068e2d0596d92bcd64dbdc79d586945b983bdadd9924c7de62c4b2cb019ca5"
+  }
+}

@@ -1,0 +1,81 @@
+{
+  "sha256": "41d2196bb64cdab5f98463a8f76bc49d671d942caf131a64f3029d2908fe06e0",
+  "bytes": 5044400,
+  "triangles": 114918,
+  "meshes": 50,
+  "joints": 53,
+  "embedded_images": 48,
+  "animations": {
+    "Idle": {
+      "seconds": 3.0,
+      "animated_joints": {
+        "spine": 0.42,
+        "chest": 0.84,
+        "neck": 0.24,
+        "clavicle.R": 0.38,
+        "clavicle.L": 0.38
+      },
+      "endpoint_error_radians": 0
+    },
+    "IdleScratch": {
+      "seconds": 2.5,
+      "animated_joints": {
+        "chest": 4.09,
+        "neck": 6.3,
+        "head": 4.0,
+        "clavicle.R": 5.8,
+        "upper_arm.R": 83.55,
+        "forearm.R": 82.95,
+        "hand.R": 163.92,
+        "index.1.R": 27.88,
+        "index.2.R": 31.2,
+        "index.3.R": 21.9,
+        "middle.1.R": 32.22,
+        "middle.2.R": 36.4,
+        "middle.3.R": 25.55,
+        "ring.1.R": 33.25,
+        "ring.2.R": 37.44,
+        "ring.3.R": 26.28,
+        "pinky.1.R": 34.39,
+        "pinky.2.R": 38.48,
+        "pinky.3.R": 27.01,
+        "thumb.1.R": 18.67,
+        "thumb.2.R": 24.96,
+        "thumb.3.R": 17.52,
+        "forearm_roll1.R": 79.04,
+        "forearm_roll2.R": 161.77,
+        "upper_arm.L": 3.1
+      },
+      "endpoint_error_radians": 0
+    },
+    "ClickPeace": {
+      "seconds": 2.0,
+      "animated_joints": {
+        "chest": 2.75,
+        "neck": 2.5,
+        "head": 1.5,
+        "clavicle.R": 5.8,
+        "upper_arm.R": 45.45,
+        "forearm.R": 82.27,
+        "hand.R": 75.33,
+        "index.1.R": 13.0,
+        "middle.1.R": 9.19,
+        "middle.2.R": 2.08,
+        "middle.3.R": 1.46,
+        "ring.1.R": 59.0,
+        "ring.2.R": 66.56,
+        "ring.3.R": 46.72,
+        "pinky.1.R": 64.74,
+        "pinky.2.R": 72.8,
+        "pinky.3.R": 51.1,
+        "thumb.1.R": 50.21,
+        "thumb.2.R": 30.16,
+        "thumb.3.R": 21.17,
+        "forearm_roll1.R": 24.38,
+        "forearm_roll2.R": 49.89,
+        "upper_arm.L": 2.09
+      },
+      "endpoint_error_radians": 0
+    }
+  }
+}

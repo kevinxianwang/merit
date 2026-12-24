@@ -1,0 +1,8 @@
+{
+  "scope": "Standalone character studio",
+  "model": "Compare front, profile, rear and three-quarter silhouettes, palette, facial landmarks, curl relief and clothing to the supplied sheets. Inspect modular pieces and five fingers per hand.",
+  "rig": "Inspect deformation of the shoulder, elbow, wrist and digits. Both soles must remain planted. Head and face components follow the head together.",
+  "motion": "Inspect Idle loop and both gesture sequences, two hair contacts, a held two-finger V and the return to rest.",
+  "viewer": "Load local GLB with all three clips. Verify transparent WebGL, drag versus click, repeated input, rotation during a gesture, automatic scratch and return to idle.",
+  "ui-spacing": "Inspect 1440x900, 390x844, 320x568 and a short landscape viewport."
+}
